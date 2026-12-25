@@ -127,7 +127,7 @@ function timelineEl(timeline, abrirComprovante) {
   }
   return ul;
 }
-function emprestimoEl(emp, timelineAberta, abrirComprovante) {
+function emprestimoEl(emp, timelineAberta, abrirComprovante, ehCliente) {
   const box = el("section", "emprestimo");
   const linhas = [
     ["Empréstimo de", dataBR(emp.data)],
@@ -135,7 +135,7 @@ function emprestimoEl(emp, timelineAberta, abrirComprovante) {
     ["Taxa", pct(emp.taxaMensal) + " ao mês"],
     ["Meses decorridos", String(emp.mesesDecorridos)],
     ["Principal restante", money(emp.principalRestante)],
-    ["Juros em aberto", money(emp.jurosEmAberto)],
+    ...(ehCliente ? [] : [["Juros em aberto", money(emp.jurosEmAberto)]]),
     ["Já pago", money(emp.totalPago)],
     ["Situação", emp.status],
     ["Valor atual", money(emp.valorAtual)]
@@ -149,15 +149,16 @@ function emprestimoEl(emp, timelineAberta, abrirComprovante) {
   if (alerta) box.append(el("div", "alerta " + alerta.nivel, alerta.texto));
   else if (emp.dataPlanejada) box.append(el("p", "muted", "Data combinada para pagamento: " + dataBR(emp.dataPlanejada)));
   if (emp.observacao) box.append(el("p", "muted", "Observação: " + emp.observacao));
-  if (timelineAberta) {
-    box.append(el("h3", null, "Linha do tempo"));
-    box.append(timelineEl(emp.timeline, abrirComprovante));
-  } else {
-    const det = el("details");
-    det.append(el("summary", null, "Linha do tempo"));
-    det.append(timelineEl(emp.timeline, abrirComprovante));
-    box.append(det);
-  }
+  const det = el("details");
+  const chaveTimeline = "emprestimos_timeline_" + emp.id;
+  const estadoSalvo = localStorage.getItem(chaveTimeline);
+  det.open = estadoSalvo === null ? true : estadoSalvo === "aberta";
+  det.addEventListener("toggle", () => {
+    localStorage.setItem(chaveTimeline, det.open ? "aberta" : "fechada");
+  });
+  det.append(el("summary", null, "Linha do tempo"));
+  det.append(timelineEl(emp.timeline, abrirComprovante));
+  box.append(det);
   return box;
 }
 
@@ -244,7 +245,7 @@ async function telaAmigo() {
       sum.append(el("span", null, dataBR(emp.data) + " · emprestado " + money(emp.principalInicial)));
       det.append(sum);
       det.append(emprestimoEl(emp, false,
-        (ev, btn) => abrirComprovanteAmigo({ id: ev.comprovanteId }, btn)));
+        (ev, btn) => abrirComprovanteAmigo({ id: ev.comprovanteId }, btn), true));
       frag.append(det);
     }
     if (!data.emprestimos.length) frag.append(el("section", "card", "Nenhum empréstimo em aberto."));
