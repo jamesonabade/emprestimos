@@ -246,11 +246,11 @@ async function telaAmigo() {
       .sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : 0);
     for (const emp of emprestimosOrdenados) {
       const det = el("details", "card emprestimo-bloco");
-      if (emprestimosExpandidos.has(emp.id)) det.open = true;
+      const chaveCliente = "emprestimos_cliente_" + emp.id;
+      const estadoCliente = localStorage.getItem(chaveCliente);
+      det.open = estadoCliente === null ? true : estadoCliente === "aberto";
       det.addEventListener("toggle", () => {
-        if (det.open) emprestimosExpandidos.add(emp.id);
-        else emprestimosExpandidos.delete(emp.id);
-        salvarExpansoes();
+        localStorage.setItem(chaveCliente, det.open ? "aberto" : "fechado");
       });
       const sum = el("summary", "emprestimo-resumo");
       sum.append(el("span", null, dataBR(emp.data) + " · emprestado " + money(emp.principalInicial)));
