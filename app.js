@@ -240,6 +240,7 @@ async function telaAmigo() {
     topo.append(el("p", "muted", "Atualizado em " + dataBR(data.atualizadoEm) +
       ". Guarde este link: ele sempre mostra os valores de hoje."));
     frag.append(topo);
+  frag.append(relatorioAdminEl(data));
     for (const emp of data.emprestimos) {
       const card = el("section", "card");
       card.append(emprestimoEl(emp));
@@ -309,6 +310,70 @@ async function telaAdmin() {
     frag.append(el("section", "card", "Nenhum cliente ainda. Toque no + para cadastrar um empréstimo."));
   }
   app.replaceChildren(frag);
+}
+
+function relatorioAdminEl(data) {
+  const emprestimos = data.pessoas.flatMap(p => p.emprestimos);
+  const soma = f => emprestimos.reduce((t, e) => t + f(e), 0);
+  const totalEmprestado = soma(e => e.principalInicial);
+  const totalRecebido = soma(e => e.totalPago);
+  const principalRestante = soma(e => e.principalRestante);
+  const principalRecebido = totalEmprestado - principalRestante;
+  const lucroRealizado = Math.max(0, totalRecebido - principalRecebido);
+  const jurosAReceber = soma(e => e.jurosEmAberto);
+  const ativos = emprestimos.filter(e => e.status !== "Quitado");
+  const quitados = emprestimos.filter(e => e.status === "Quitado");
+  const congelados = emprestimos.filter(e => e.status === "Congelado");
+  const vencidos = ativos.filter(e => e.dataPlanejada && diasAte(e.dataPlanejada) < 0);
+  const taxaMedia = totalEmprestado
+    ? soma(e => e.principalInicial * e.taxaMensal) / totalEmprestado : 0;
+  const maior = data.pessoas.slice().sort((a, b) => b.totalAtual - a.totalAtual)[0];
+  const proximos = ativos
+    .filter(e => e.dataPlanejada && diasAte(e.dataPlanejada) >= 0)
+    .sort((a, b) => a.dataPlanejada < b.dataPlanejada ? -1 : 1)
+    .slice(0, 3);
+
+  const det = el("details", "card relatorio");
+  const sum = el("summary", "cliente-resumo");
+  sum.append(el("strong", null, "📊 Relatório"));
+  sum.append(el("span", "valor", money(data.totalGeral)));
+  det.append(sum);
+  const linhas = [
+    ["Total já emprestado", money(totalEmprestado)],
+    ["Total já recebido", money(totalRecebido)],
+    ["Lucro já realizado (juros recebidos)", money(lucroRealizado)],
+    ["Principal ainda na rua", money(principalRestante)],
+    ["Juros em aberto a receber", money(jurosAReceber)],
+    ["Total a receber hoje", money(data.totalGeral)],
+    ["Clientes", String(data.pessoas.length)],
+    ["Empréstimos em aberto", String(ativos.length)],
+    ["Empréstimos quitados", String(quitados.length)],
+    ["Congelados", String(congelados.length)],
+    ["Datas planejadas vencidas", String(vencidos.length)],
+    ["Taxa média ponderada", pct(taxaMedia) + " ao mês"],
+    ["Valor médio por empréstimo", emprestimos.length ? money(totalEmprestado / emprestimos.length) : money(0)]
+  ];
+  if (maior && maior.totalAtual > 0) {
+    linhas.push(["Maior valor em aberto", maior.pessoa + " · " + money(maior.totalAtual)]);
+  }
+  for (const [k, v] of linhas) {
+    const l = el("div", "linha");
+    l.append(el("span", null, k), el("strong", null, v));
+    det.append(l);
+  }
+  if (proximos.length) {
+    det.append(el("h4", null, "Próximas datas planejadas"));
+    for (const e of proximos) {
+      const l = el("div", "linha");
+      l.append(el("span", null, e.pessoa + " · " + dataBR(e.dataPlanejada)));
+      l.append(el("strong", null, money(e.valorAtual)));
+      det.append(l);
+    }
+  }
+  det.append(el("p", "muted",
+    "Lucro realizado é o que já entrou acima do principal devolvido. " +
+    "Juros em aberto ainda não são lucro, só viram quando pagarem."));
+  return det;
 }
 
 function clienteEl(pessoa) {
