@@ -1,0 +1,463 @@
+/**
+ * Empréstimos — servicinho intermediário (Google Apps Script)
+ *
+ * Segurança:
+ * - Executa como o dono (Jameson). A planilha e as pastas continuam privadas.
+ * - Amigo só lê o próprio relatório com código secreto longo; no servidor
+ *   guardamos apenas o hash SHA-256 do código, nunca o código em si.
+ * - Escrita exige o código de administrador (hash nas Propriedades do
+ *   Script). Código de amigo nunca escreve.
+ * - Nenhum segredo neste arquivo. IDs abaixo são só endereços, não senhas,
+ *   mas mesmo assim ficam como marcadores: preencha na sua cópia.
+ */
+var CONFIG = {
+  SPREADSHEET_ID: 'COLE_AQUI_O_ID_DA_PLANILHA_MESTRE',
+  COMPROVANTES_FOLDER_ID: 'COLE_AQUI_O_ID_DA_PASTA_COMPROVANTES',
+  TIME_ZONE: 'America/Bahia'
+};
+
+var SHEETS = {
+  LOANS: '_sistema_emprestimos',
+  PAYMENTS: '_sistema_pagamentos',
+  PEOPLE: '_sistema_pessoas'
+};
+var HEADERS = {
+  LOANS: ['id', 'pessoa', 'data', 'principal', 'taxaMensal', 'criadoEm'],
+  PAYMENTS: ['id', 'emprestimoId', 'data', 'valor', 'observacao', 'comprovanteUrl', 'criadoEm'],
+  PEOPLE: ['pessoa', 'codigoHash', 'codigoCriadoEm', 'revogado']
+};
+
+/* ============================ entrada HTTP ============================ */
+
+function doGet(e) {
+  try {
+    var action = String((e && e.parameter && e.parameter.action) || '');
+    if (action === 'relatorio') {
+      return json_(reportForCode_(String(e.parameter.codigo || '')));
+    }
+    if (action === 'ping') return json_({ ok: true });
+    return json_({ ok: false, error: 'Ação inválida.' });
+  } catch (err) {
+    return json_({ ok: false, error: safeError_(err) });
+  }
+}
+
+function doPost(e) {
+  try {
+    var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var action = String(body.action || '');
+    if (action === 'relatorio') return json_(reportForCode_(String(body.codigo || '')));
+    // Tudo abaixo é escrita/leitura administrativa: exige código de admin.
+    requireAdmin_(String(body.adminCode || ''));
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      if (action === 'listar') return json_({ ok: true, data: adminData_() });
+      if (action === 'criarEmprestimo') return json_({ ok: true, data: createLoan_(body) });
+      if (action === 'registrarPagamento') return json_({ ok: true, data: createPayment_(body) });
+      if (action === 'anexarComprovante') return json_({ ok: true, data: attachReceipt_(body) });
+      if (action === 'gerarCodigo') return json_({ ok: true, data: rotateCode_(body) });
+      if (action === 'revogarCodigo') return json_({ ok: true, data: revokeCode_(body) });
+      return json_({ ok: false, error: 'Ação inválida.' });
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (err) {
+    return json_({ ok: false, error: safeError_(err) });
+  }
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+function safeError_(err) {
+  var msg = String((err && err.message) || err || 'Erro inesperado.');
+  // Não vaza detalhes internos (IDs, pilha) para quem chama.
+  if (/COLE_AQUI|Spreadsheet|DriveApp|Exception/i.test(msg)) {
+    return 'Sistema ainda não configurado. Fale com o Jameson.';
+  }
+  return msg.slice(0, 300);
+}
+
+/* ============================ autenticação ============================ */
+
+function sha256Hex_(text) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8);
+  return bytes.map(function (b) {
+    var v = (b + 256) % 256;
+    return (v < 16 ? '0' : '') + v.toString(16);
+  }).join('');
+}
+function timingSafeEqual_(a, b) {
+  if (a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+function requireAdmin_(adminCode) {
+  var expected = PropertiesService.getScriptProperties().getProperty('ADMIN_CODE_HASH') || '';
+  if (!expected) throw new Error('Sistema ainda não configurado. Rode a função configurar() uma vez.');
+  if (!adminCode || adminCode.length < 20 || !timingSafeEqual_(sha256Hex_(adminCode), expected)) {
+    throw new Error('Código de administrador inválido.');
+  }
+}
+function newSecretCode_() {
+  // 32 bytes de entropia do UUID + aleatório, em base36 legível para link.
+  var raw = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  return raw; // 64 caracteres hexadecimais
+}
+
+/* ============================ configuração ============================ */
+
+/**
+ * Rode UMA vez no editor do Apps Script (botão Executar).
+ * Cria as abas do sistema, importa os empréstimos da aba Controle,
+ * gera o código de administrador e um código por pessoa.
+ * Os códigos aparecem UMA vez no registro de execução: copie e guarde.
+ * No servidor ficam só os hashes.
+ */
+function configurar() {
+  var ss = spreadsheet_();
+  ensureSheet_(ss, SHEETS.LOANS, HEADERS.LOANS);
+  ensureSheet_(ss, SHEETS.PAYMENTS, HEADERS.PAYMENTS);
+  ensureSheet_(ss, SHEETS.PEOPLE, HEADERS.PEOPLE);
+
+  var loans = readRows_(SHEETS.LOANS);
+  if (!loans.length) {
+    var controle = ss.getSheetByName('Controle');
+    if (controle) {
+      var values = controle.getDataRange().getValues();
+      for (var i = 1; i < values.length; i++) {
+        var nome = String(values[i][0] || '').trim();
+        var data = values[i][1];
+        var principal = Number(values[i][2]);
+        var taxa = Number(values[i][3]);
+        if (!nome || !(data instanceof Date) || !(principal > 0)) continue;
+        appendRow_(SHEETS.LOANS, [Utilities.getUuid(), nome, fmtDate_(data), principal,
+          taxa > 0 ? taxa : 0.05, new Date().toISOString()]);
+      }
+    }
+  }
+
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('ADMIN_CODE_HASH')) {
+    var adminCode = newSecretCode_();
+    props.setProperty('ADMIN_CODE_HASH', sha256Hex_(adminCode));
+    Logger.log('CÓDIGO DE ADMINISTRADOR (copie agora, não será mostrado de novo): ' + adminCode);
+  } else {
+    Logger.log('Código de administrador já existia; mantido.');
+  }
+
+  var people = {};
+  readRows_(SHEETS.LOANS).forEach(function (l) { people[l.pessoa] = true; });
+  Object.keys(people).forEach(function (nome) {
+    var existing = findPerson_(nome);
+    if (!existing || !existing.codigoHash) {
+      var code = newSecretCode_();
+      upsertPerson_(nome, sha256Hex_(code), false);
+      Logger.log('CÓDIGO DE ' + nome + ' (copie agora): ' + code);
+    }
+  });
+  Logger.log('Configuração concluída. Agora implante como aplicativo da web.');
+}
+
+/** Gera um novo código de administrador e invalida o anterior. */
+function trocarCodigoAdmin() {
+  var code = newSecretCode_();
+  PropertiesService.getScriptProperties().setProperty('ADMIN_CODE_HASH', sha256Hex_(code));
+  Logger.log('NOVO CÓDIGO DE ADMINISTRADOR (copie agora): ' + code);
+}
+
+/* ============================ dados ============================ */
+
+function spreadsheet_() {
+  if (CONFIG.SPREADSHEET_ID.indexOf('COLE_AQUI') === 0) {
+    throw new Error('Configure SPREADSHEET_ID no Code.gs.');
+  }
+  return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+}
+function ensureSheet_(ss, name, headers) {
+  var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+  if (sh.getLastRow() === 0) sh.appendRow(headers);
+  sh.hideSheet();
+  return sh;
+}
+function sheet_(name) {
+  var sh = spreadsheet_().getSheetByName(name);
+  if (!sh) throw new Error('Sistema ainda não configurado. Rode configurar().');
+  return sh;
+}
+function readRows_(name) {
+  var sh = sheet_(name);
+  var values = sh.getDataRange().getValues();
+  if (values.length < 2) return [];
+  var headers = values[0].map(String);
+  var out = [];
+  for (var i = 1; i < values.length; i++) {
+    if (values[i].join('') === '') continue;
+    var obj = { _row: i + 1 };
+    headers.forEach(function (h, j) { obj[h] = values[i][j]; });
+    out.push(obj);
+  }
+  return out;
+}
+function appendRow_(name, row) { sheet_(name).appendRow(row); }
+
+function findPerson_(nome) {
+  var rows = readRows_(SHEETS.PEOPLE);
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].pessoa).trim().toLowerCase() === String(nome).trim().toLowerCase()) return rows[i];
+  }
+  return null;
+}
+function upsertPerson_(nome, codigoHash, revogado) {
+  var existing = findPerson_(nome);
+  var sh = sheet_(SHEETS.PEOPLE);
+  var row = [nome, codigoHash, new Date().toISOString(), revogado ? 'sim' : 'não'];
+  if (existing) sh.getRange(existing._row, 1, 1, row.length).setValues([row]);
+  else sh.appendRow(row);
+}
+
+/* ============================ cálculo ============================ */
+
+function parseDate_(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) throw new Error('Data inválida. Use AAAA-MM-DD.');
+  var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (d.getFullYear() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) {
+    throw new Error('Data inválida.');
+  }
+  return d;
+}
+function fmtDate_(d) {
+  return Utilities.formatDate(d, CONFIG.TIME_ZONE, 'yyyy-MM-dd');
+}
+function addMonths_(d, n) {
+  var day = d.getDate();
+  var target = new Date(d.getFullYear(), d.getMonth() + n, 1);
+  var lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(day, lastDay));
+  return target;
+}
+function completeMonths_(start, end) {
+  if (end <= start) return 0;
+  var months = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth());
+  if (addMonths_(start, months) > end) months--;
+  return Math.max(0, months);
+}
+function round2_(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+
+/**
+ * Juros simples, meses completos. Pagamento abate juros primeiro,
+ * depois o principal; juros seguintes incidem sobre o principal restante.
+ */
+function computeLoan_(loan, payments, asOf) {
+  var start = parseDate_(loan.data);
+  var rate = Number(loan.taxaMensal);
+  var principal = round2_(Number(loan.principal));
+  var unpaidInterest = 0;
+  var monthsAccrued = 0;
+  var totalPaid = 0;
+  var timeline = [{
+    data: fmtDate_(start), tipo: 'emprestimo',
+    descricao: 'Empréstimo de ' + money_(principal) + ' a ' + pct_(rate) + ' ao mês',
+    valor: principal, saldo: principal
+  }];
+
+  function accrueUntil(date) {
+    var target = completeMonths_(start, date);
+    while (monthsAccrued < target && principal > 0) {
+      monthsAccrued++;
+      var interest = round2_(principal * rate);
+      unpaidInterest = round2_(unpaidInterest + interest);
+      timeline.push({
+        data: fmtDate_(addMonths_(start, monthsAccrued)), tipo: 'juros',
+        descricao: 'Juros do mês ' + monthsAccrued + ' (' + pct_(rate) + ' sobre ' + money_(principal) + ')',
+        valor: interest, saldo: round2_(principal + unpaidInterest)
+      });
+    }
+  }
+
+  var sorted = payments.slice().sort(function (a, b) {
+    return String(a.data) < String(b.data) ? -1 : 1;
+  });
+  sorted.forEach(function (p) {
+    var pDate = parseDate_(p.data);
+    accrueUntil(pDate);
+    var amount = round2_(Number(p.valor));
+    var balanceBefore = round2_(principal + unpaidInterest);
+    var applied = Math.min(amount, balanceBefore);
+    var interestPaid = Math.min(applied, unpaidInterest);
+    unpaidInterest = round2_(unpaidInterest - interestPaid);
+    principal = round2_(principal - (applied - interestPaid));
+    totalPaid = round2_(totalPaid + applied);
+    timeline.push({
+      data: fmtDate_(pDate), tipo: principal <= 0 && unpaidInterest <= 0 ? 'quitacao' : 'pagamento',
+      descricao: (principal <= 0 && unpaidInterest <= 0 ? 'Quitação de ' : 'Pagamento de ') + money_(applied) +
+        (p.observacao ? ' — ' + String(p.observacao).slice(0, 120) : ''),
+      valor: -applied, saldo: round2_(principal + unpaidInterest)
+    });
+  });
+  accrueUntil(asOf);
+
+  var balance = round2_(principal + unpaidInterest);
+  return {
+    id: String(loan.id), pessoa: String(loan.pessoa), data: fmtDate_(start),
+    principalInicial: round2_(Number(loan.principal)), taxaMensal: rate,
+    mesesDecorridos: completeMonths_(start, asOf),
+    principalRestante: principal, jurosEmAberto: unpaidInterest,
+    valorAtual: balance, totalPago: totalPaid,
+    status: balance <= 0 ? 'Quitado' : 'Em aberto',
+    timeline: timeline
+  };
+}
+function money_(n) {
+  return 'R$ ' + Number(n).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+function pct_(rate) {
+  return String(round2_(rate * 100)).replace('.', ',') + '%';
+}
+
+function allLoansComputed_() {
+  var asOf = parseDate_(fmtDate_(new Date()));
+  var payments = readRows_(SHEETS.PAYMENTS);
+  return readRows_(SHEETS.LOANS).map(function (loan) {
+    var own = payments.filter(function (p) { return String(p.emprestimoId) === String(loan.id); });
+    var computed = computeLoan_(loan, own, asOf);
+    computed.pagamentos = own.map(function (p) {
+      return { data: String(p.data), valor: Number(p.valor), observacao: String(p.observacao || '') };
+    });
+    return computed;
+  });
+}
+function groupByPerson_(loans) {
+  var map = {};
+  loans.forEach(function (l) {
+    if (!map[l.pessoa]) map[l.pessoa] = { pessoa: l.pessoa, totalAtual: 0, emprestimos: [] };
+    map[l.pessoa].emprestimos.push(l);
+    map[l.pessoa].totalAtual = round2_(map[l.pessoa].totalAtual + l.valorAtual);
+  });
+  return Object.keys(map).sort().map(function (k) { return map[k]; });
+}
+
+/* ============================ relatório do amigo ============================ */
+
+function reportForCode_(code) {
+  // Resposta idêntica para código errado/revogado: não confirma quem existe.
+  var denied = { ok: false, error: 'Link inválido ou revogado. Peça um novo link ao Jameson.' };
+  if (!code || code.length < 32 || code.length > 128) return denied;
+  var hash = sha256Hex_(code);
+  var people = readRows_(SHEETS.PEOPLE);
+  var person = null;
+  for (var i = 0; i < people.length; i++) {
+    if (people[i].codigoHash && timingSafeEqual_(String(people[i].codigoHash), hash)) person = people[i];
+  }
+  if (!person || String(person.revogado).toLowerCase() === 'sim') return denied;
+  var loans = allLoansComputed_().filter(function (l) {
+    return l.pessoa.trim().toLowerCase() === String(person.pessoa).trim().toLowerCase();
+  });
+  var total = loans.reduce(function (s, l) { return round2_(s + l.valorAtual); }, 0);
+  return {
+    ok: true,
+    data: {
+      pessoa: String(person.pessoa), totalAtual: total,
+      atualizadoEm: fmtDate_(new Date()), emprestimos: loans
+    }
+  };
+}
+
+/* ============================ ações do admin ============================ */
+
+function adminData_() {
+  var people = groupByPerson_(allLoansComputed_());
+  var total = people.reduce(function (s, p) { return round2_(s + p.totalAtual); }, 0);
+  return { pessoas: people, totalGeral: total, atualizadoEm: fmtDate_(new Date()) };
+}
+
+function cleanName_(name) {
+  var n = String(name || '').trim().replace(/\s+/g, ' ');
+  if (n.length < 1 || n.length > 60) throw new Error('Nome inválido.');
+  if (/[<>"'&]/.test(n)) throw new Error('Nome com caracteres não permitidos.');
+  return n;
+}
+function cleanAmount_(value, label) {
+  var n = Number(value);
+  if (!isFinite(n) || n <= 0 || n > 1000000) throw new Error(label + ' inválido.');
+  return round2_(n);
+}
+
+function createLoan_(body) {
+  var pessoa = cleanName_(body.pessoa);
+  var data = parseDate_(body.data);
+  if (data > new Date()) throw new Error('A data do empréstimo não pode ser futura.');
+  var principal = cleanAmount_(body.principal, 'Valor');
+  var taxa = Number(body.taxaMensal);
+  if (!isFinite(taxa) || taxa < 0 || taxa > 0.2) throw new Error('Taxa inválida (0% a 20% ao mês).');
+  var id = Utilities.getUuid();
+  appendRow_(SHEETS.LOANS, [id, pessoa, fmtDate_(data), principal, taxa, new Date().toISOString()]);
+  if (!findPerson_(pessoa)) upsertPerson_(pessoa, '', false);
+  ensurePersonFolder_(pessoa);
+  return adminData_();
+}
+
+function createPayment_(body) {
+  var loanId = String(body.emprestimoId || '');
+  var loan = readRows_(SHEETS.LOANS).filter(function (l) { return String(l.id) === loanId; })[0];
+  if (!loan) throw new Error('Empréstimo não encontrado.');
+  var data = parseDate_(body.data);
+  if (data < parseDate_(loan.data)) throw new Error('Pagamento antes da data do empréstimo.');
+  if (data > new Date()) throw new Error('A data do pagamento não pode ser futura.');
+  var valor = cleanAmount_(body.valor, 'Valor do pagamento');
+  var payments = readRows_(SHEETS.PAYMENTS).filter(function (p) {
+    return String(p.emprestimoId) === loanId;
+  });
+  var balanceAtDate = computeLoan_(loan, payments, data).valorAtual;
+  if (valor > balanceAtDate + 0.01) {
+    throw new Error('Pagamento maior que o saldo na data (' + money_(balanceAtDate) + ').');
+  }
+  var obs = String(body.observacao || '').trim().slice(0, 200);
+  appendRow_(SHEETS.PAYMENTS, [Utilities.getUuid(), loanId, fmtDate_(data), valor, obs, '',
+    new Date().toISOString()]);
+  return adminData_();
+}
+
+function ensurePersonFolder_(pessoa) {
+  if (CONFIG.COMPROVANTES_FOLDER_ID.indexOf('COLE_AQUI') === 0) return null;
+  var root = DriveApp.getFolderById(CONFIG.COMPROVANTES_FOLDER_ID);
+  var it = root.getFoldersByName(pessoa);
+  return it.hasNext() ? it.next() : root.createFolder(pessoa);
+}
+
+function attachReceipt_(body) {
+  var pessoa = cleanName_(body.pessoa);
+  var fileName = String(body.fileName || 'comprovante').replace(/[^\w.\- ]/g, '_').slice(0, 80);
+  var mime = String(body.mimeType || '');
+  var allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  if (allowed.indexOf(mime) === -1) throw new Error('Envie foto (JPG/PNG/WebP) ou PDF.');
+  var base64 = String(body.base64 || '');
+  if (!base64 || base64.length > 11000000) throw new Error('Arquivo muito grande (máximo ~8 MB).');
+  var folder = ensurePersonFolder_(pessoa);
+  if (!folder) throw new Error('Pasta de comprovantes não configurada.');
+  var stamp = Utilities.formatDate(new Date(), CONFIG.TIME_ZONE, 'yyyy-MM-dd_HHmmss');
+  var blob = Utilities.newBlob(Utilities.base64Decode(base64), mime, stamp + '_' + fileName);
+  var file = folder.createFile(blob);
+  // Arquivo continua privado: nenhum compartilhamento é criado aqui.
+  return { nome: file.getName(), pasta: pessoa };
+}
+
+function rotateCode_(body) {
+  var pessoa = cleanName_(body.pessoa);
+  if (!findPerson_(pessoa)) throw new Error('Pessoa não encontrada.');
+  var code = newSecretCode_();
+  upsertPerson_(pessoa, sha256Hex_(code), false);
+  // O código em claro só aparece nesta resposta, uma vez, para o admin.
+  return { pessoa: pessoa, codigo: code };
+}
+function revokeCode_(body) {
+  var pessoa = cleanName_(body.pessoa);
+  var person = findPerson_(pessoa);
+  if (!person) throw new Error('Pessoa não encontrada.');
+  upsertPerson_(pessoa, String(person.codigoHash || ''), true);
+  return { pessoa: pessoa, revogado: true };
+}
