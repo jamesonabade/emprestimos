@@ -151,9 +151,30 @@ async function telaAdmin() {
       try {
         const r = await admin("gerarCodigo", { pessoa: pessoa.pessoa });
         const link = location.origin + location.pathname + "?codigo=" + encodeURIComponent(r.codigo);
-        const aviso = el("div", "aviso", "Link de " + pessoa.pessoa + " (copie e envie só para essa pessoa): " + link);
-        card.append(aviso);
-        try { await navigator.clipboard.writeText(link); aviso.textContent += " (copiado)"; } catch (_) {}
+        const caixa = el("div", "aviso");
+        caixa.append(el("div", null, "Link de " + pessoa.pessoa + " (envie só para essa pessoa):"));
+        const campoLink = input("text", link, { readonly: "readonly" });
+        campoLink.onclick = () => campoLink.select();
+        caixa.append(campoLink);
+        const btnCopiar = el("button", "primario", "Copiar link");
+        btnCopiar.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(link);
+            btnCopiar.textContent = "Link copiado";
+          } catch (_) {
+            campoLink.select();
+            document.execCommand("copy");
+            btnCopiar.textContent = "Link copiado";
+          }
+          setTimeout(() => { btnCopiar.textContent = "Copiar link"; }, 2500);
+        };
+        caixa.append(btnCopiar);
+        if (navigator.share) {
+          const btnCompartilhar = el("button", "secundario", "Compartilhar");
+          btnCompartilhar.onclick = () => navigator.share({ title: "Relatório do empréstimo", url: link }).catch(() => {});
+          caixa.append(btnCompartilhar);
+        }
+        card.append(caixa);
       } catch (e) { alert(e.message); }
     };
     card.append(btnCodigo);
