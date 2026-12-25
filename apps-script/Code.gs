@@ -600,7 +600,10 @@ function attachReceipt_(body) {
   var blob = Utilities.newBlob(Utilities.base64Decode(base64), mime, stamp + '_' + fileName);
   var file = folder.createFile(blob);
   // Arquivo continua privado: nenhum compartilhamento é criado aqui.
-  return { nome: file.getName(), pasta: pessoa };
+  var lista = listReceipts_({ pessoa: pessoa });
+  lista.nome = file.getName();
+  lista.pasta = pessoa;
+  return lista;
 }
 
 function personFolder_(pessoa) {
@@ -611,7 +614,8 @@ function personFolder_(pessoa) {
 }
 function listReceipts_(body) {
   var pessoa = cleanName_(body.pessoa);
-  var folder = personFolder_(pessoa);
+  // Cria a pasta se ainda não existir, para o link da pasta sempre existir.
+  var folder = ensurePersonFolder_(pessoa);
   var arquivos = [];
   if (folder) {
     var it = folder.getFiles();
@@ -625,7 +629,11 @@ function listReceipts_(body) {
     }
     arquivos.sort(function (a, b) { return a.data < b.data ? 1 : -1; });
   }
-  return { pessoa: pessoa, arquivos: arquivos };
+  return {
+    pessoa: pessoa, arquivos: arquivos,
+    pastaUrl: folder ? folder.getUrl() : null,
+    pastaNome: folder ? folder.getName() : pessoa
+  };
 }
 function deleteReceipt_(body) {
   var pessoa = cleanName_(body.pessoa);

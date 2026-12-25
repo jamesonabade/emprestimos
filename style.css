@@ -37,3 +37,33 @@ details.cliente{padding:6px 16px}
 .alerta.normal{background:#e8f0ea;color:#14532d}
 button.pequeno{padding:8px 12px;font-size:.9rem}
 a{color:#14532d;font-weight:600;word-break:break-all}
+.topo{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-right:88px}
+.btn-mais{position:fixed;top:14px;right:14px;z-index:30;width:58px;height:58px;margin:0;padding:0;border-radius:50%;font-size:2.2rem;line-height:1;font-weight:400;box-shadow:0 4px 14px rgba(0,0,0,.28)}
+.resumo-discreto{display:flex;justify-content:space-between;gap:12px;padding:2px 4px 14px;color:#5b6b7a;font-size:.95rem}
+.resumo-discreto strong{color:#14532d;white-space:nowrap}
+details.cliente{padding:0 16px}
+.cliente-resumo{list-style:none}
+.cliente-resumo::-webkit-details-marker{display:none}
+.cliente-resumo::after{content:"›";font-size:1.6rem;line-height:1;color:#5b6b7a;transform:rotate(0deg);transition:transform .15s}
+details.cliente[open]>.cliente-resumo::after{transform:rotate(90deg)}
+.cliente-resumo .valor{margin-left:auto}
+.cliente-conteudo{border-top:1px solid #e5ebef;padding:4px 0 16px}
+.cliente-conteudo h3{margin:18px 0 8px;font-size:1rem;color:#14532d}
+.cliente-conteudo h3:first-child{margin-top:12px}
+.botoes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.botoes button{margin:0}
+.botoes .unico{grid-column:1/-1}
+.comprovante{border-top:1px solid #eef2f4;padding:10px 0}
+.comprovante .linha{align-items:flex-start}
+.comprovante button{width:auto;margin:4px 0 0}
+.pasta-comprovantes{display:block;margin:10px 0 4px}
+.anexar-comprovante{margin-top:14px}
+.modal-fundo{position:fixed;inset:0;z-index:40;background:rgba(15,23,32,.58);display:flex;align-items:flex-end;justify-content:center;padding:12px}
+.modal{background:#fff;border-radius:18px;width:100%;max-width:560px;max-height:calc(100dvh - 24px);overflow:auto;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.modal-cabecalho{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+.modal-cabecalho h2{margin:0}
+.btn-fechar{width:42px;height:42px;margin:0;padding:0;border-radius:50%;background:#e8f0ea;color:#14532d;font-size:1.5rem;line-height:1}
+.modal-acoes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.modal-acoes button{margin:0}
+.sair-discreto{display:block;width:auto;margin:18px auto 0;padding:6px 10px;background:transparent;color:#5b6b7a;font-size:.85rem;font-weight:500}
+@media (min-width:640px){.modal-fundo{align-items:center}}
