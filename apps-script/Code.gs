@@ -249,8 +249,10 @@ function completeMonths_(start, end) {
 function round2_(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
 
 /**
- * Juros simples, meses completos. Pagamento abate juros primeiro,
- * depois o principal; juros seguintes incidem sobre o principal restante.
+ * Juros simples. Meses completos contam o juro cheio do mês e o mês
+ * atual conta proporcional aos dias já passados dentro dele.
+ * Pagamento abate juros primeiro, depois o principal; juros seguintes
+ * incidem sobre o principal restante.
  */
 function computeLoan_(loan, payments, asOf) {
   var start = parseDate_(loan.data);
@@ -258,6 +260,7 @@ function computeLoan_(loan, payments, asOf) {
   var principal = round2_(Number(loan.principal));
   var unpaidInterest = 0;
   var monthsAccrued = 0;
+  var lastAccrual = start;
   var totalPaid = 0;
   var timeline = [{
     data: fmtDate_(start), tipo: 'emprestimo',
@@ -266,16 +269,38 @@ function computeLoan_(loan, payments, asOf) {
   }];
 
   function accrueUntil(date) {
-    var target = completeMonths_(start, date);
-    while (monthsAccrued < target && principal > 0) {
-      monthsAccrued++;
-      var interest = round2_(principal * rate);
+    if (principal <= 0 || date <= lastAccrual) return;
+    // Fecha os meses completos até a data.
+    while (addMonths_(start, monthsAccrued + 1) <= date && principal > 0) {
+      var periodStart = addMonths_(start, monthsAccrued);
+      var periodEnd = addMonths_(start, monthsAccrued + 1);
+      var periodDays = Math.round((periodEnd - periodStart) / 86400000);
+      var days = Math.round((periodEnd - lastAccrual) / 86400000);
+      var interest = round2_(principal * rate * days / periodDays);
       unpaidInterest = round2_(unpaidInterest + interest);
+      monthsAccrued++;
+      lastAccrual = periodEnd;
       timeline.push({
-        data: fmtDate_(addMonths_(start, monthsAccrued)), tipo: 'juros',
+        data: fmtDate_(periodEnd), tipo: 'juros',
         descricao: 'Juros do mês ' + monthsAccrued + ' (' + pct_(rate) + ' sobre ' + money_(principal) + ')',
         valor: interest, saldo: round2_(principal + unpaidInterest)
       });
+    }
+    // Mês atual: proporcional aos dias já passados.
+    if (date > lastAccrual && principal > 0) {
+      var pStart = addMonths_(start, monthsAccrued);
+      var pEnd = addMonths_(start, monthsAccrued + 1);
+      var pDays = Math.round((pEnd - pStart) / 86400000);
+      var elapsed = Math.round((date - lastAccrual) / 86400000);
+      var partial = round2_(principal * rate * elapsed / pDays);
+      unpaidInterest = round2_(unpaidInterest + partial);
+      timeline.push({
+        data: fmtDate_(date), tipo: 'juros',
+        descricao: 'Juros proporcionais de ' + elapsed + (elapsed === 1 ? ' dia' : ' dias') +
+          ' do mês atual (' + pct_(rate) + ' sobre ' + money_(principal) + ')',
+        valor: partial, saldo: round2_(principal + unpaidInterest)
+      });
+      lastAccrual = date;
     }
   }
 

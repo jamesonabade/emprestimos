@@ -37,26 +37,28 @@ function confere(nome, obtido, esperado) {
 const hoje = parseDate_("2026-12-25");
 const net = computeLoan_({ id: "1", pessoa: "Net", data: "2026-02-14", principal: 3300, taxaMensal: 0.05 }, [], hoje);
 confere("Net meses", net.mesesDecorridos, 10);
-confere("Net juros", net.jurosEmAberto, 1650);
-confere("Net valor atual", net.valorAtual, 4950);
+// 10 meses cheios (R$ 1.650) + 11/31 dias do mês atual (R$ 58,55).
+confere("Net juros", net.jurosEmAberto, 1708.55);
+confere("Net valor atual", net.valorAtual, 5008.55);
 
 const fab = computeLoan_({ id: "2", pessoa: "Fabrício", data: "2026-09-28", principal: 1200, taxaMensal: 0.05 }, [], hoje);
 confere("Fabrício meses", fab.mesesDecorridos, 2);
-confere("Fabrício juros", fab.jurosEmAberto, 120);
-confere("Fabrício valor atual", fab.valorAtual, 1320);
+// 2 meses cheios (R$ 120) + 27/30 dias do mês atual (R$ 54).
+confere("Fabrício juros", fab.jurosEmAberto, 174);
+confere("Fabrício valor atual", fab.valorAtual, 1374);
 
 // Pagamento parcial: R$ 1.000 em 14/06/2026 (4 meses, juros R$ 660).
 // Abate R$ 660 de juros + R$ 340 de principal -> principal R$ 2.960.
-// Até 25/12: mais 6 meses de juros sobre 2.960 = 6 x 148 = R$ 888.
-// Valor atual = 2.960 + 888 = R$ 3.848.
+// Até 25/12: mais 6 meses de juros sobre 2.960 = 6 x 148 = R$ 888,
+// mais 11/31 dias do mês atual = R$ 52,52. Valor atual = R$ 3.900,52.
 const parcial = computeLoan_(
   { id: "1", pessoa: "Net", data: "2026-02-14", principal: 3300, taxaMensal: 0.05 },
   [{ data: "2026-06-14", valor: 1000, observacao: "parcial" }],
   hoje
 );
 confere("Parcial principal restante", parcial.principalRestante, 2960);
-confere("Parcial juros em aberto", parcial.jurosEmAberto, 888);
-confere("Parcial valor atual", parcial.valorAtual, 3848);
+confere("Parcial juros em aberto", parcial.jurosEmAberto, 940.52);
+confere("Parcial valor atual", parcial.valorAtual, 3900.52);
 confere("Parcial total pago", parcial.totalPago, 1000);
 
 // Quitação exata no aniversário de 10 meses.
