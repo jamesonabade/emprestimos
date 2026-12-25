@@ -116,3 +116,5 @@ details.cliente-b .btn-link-cliente{background:#2563eb;color:#fff}
 
 .aviso-atualizacao{font-size:.85rem;color:#5b6b7a;padding:0 4px 10px}
 .aviso-desatualizado{color:#991b1b;font-weight:600}
+
+.carregando{text-align:center;color:#5b6b7a;padding:48px 16px;font-size:1.05rem}
