@@ -228,6 +228,19 @@ function emprestimoEl(emp, timelineAberta, abrirComprovante, ehCliente) {
 }
 
 
+function fecharComTransicao(fundo, aoFechar) {
+  if (fundo.classList.contains("fechando")) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    fundo.remove();
+    if (aoFechar) aoFechar();
+    return;
+  }
+  fundo.classList.add("fechando");
+  setTimeout(() => {
+    fundo.remove();
+    if (aoFechar) aoFechar();
+  }, 180);
+}
 function abrirComprovanteAmigo(arq, btn) {
   abrirComprovante(arq, btn, { action: "verComprovante", codigo: codigoAmigo, fileId: arq.id });
 }
@@ -237,6 +250,9 @@ function abrirComprovanteAdmin(pessoa, fileId, btn) {
 }
 function abrirComprovante(arq, btn, corpo) {
   btn.disabled = true;
+  btn.classList.add("carregando-comprovante");
+  btn.setAttribute("aria-busy", "true");
+  btn.title = "Carregando comprovante...";
   chamar(corpo)
     .then(r => {
       if (!MIMES_COMPROVANTE.includes(r.mimeType)) throw new Error("Tipo de arquivo não suportado.");
@@ -271,9 +287,8 @@ function abrirComprovante(arq, btn, corpo) {
       baixar.download = r.nome;
       modal.append(baixar);
       function fechar() {
-        fundo.remove();
-        URL.revokeObjectURL(url);
         document.removeEventListener("keydown", aoTeclar);
+        fecharComTransicao(fundo, () => URL.revokeObjectURL(url));
       }
       function aoTeclar(e) {
         const fundos = document.querySelectorAll(".modal-fundo");
@@ -286,7 +301,12 @@ function abrirComprovante(arq, btn, corpo) {
       document.body.append(fundo);
     })
     .catch(e => alert("Não foi possível abrir o comprovante. " + e.message))
-    .finally(() => { btn.disabled = false; });
+    .finally(() => {
+      btn.disabled = false;
+      btn.classList.remove("carregando-comprovante");
+      btn.removeAttribute("aria-busy");
+      btn.title = "Ver comprovante";
+    });
 }
 /* ---------------- relatório do amigo (link fixo) ---------------- */
 async function telaAmigo() {
@@ -536,8 +556,8 @@ function criarJanela(titulo) {
   cabecalho.append(btnFechar);
   modal.append(cabecalho);
   function fechar() {
-    fundo.remove();
     document.removeEventListener("keydown", aoTeclar);
+    fecharComTransicao(fundo);
   }
   function aoTeclar(e) {
     const fundos = document.querySelectorAll(".modal-fundo");
@@ -750,8 +770,8 @@ function abrirModalNovoEmprestimo() {
   modal.append(sair);
 
   function fechar() {
-    fundo.remove();
     document.removeEventListener("keydown", aoTeclar);
+    fecharComTransicao(fundo);
   }
   function aoTeclar(e) {
     const fundos = document.querySelectorAll(".modal-fundo");
@@ -912,5 +932,24 @@ function telaConfigurarApi() {
   card.append(btn);
   app.replaceChildren(card);
 }
+
+// Fechamento suave dos expansíveis (cliente, empréstimo e linha do
+// tempo): anima o conteúdo saindo antes de fechar o details nativo.
+// A abertura é animada pelo CSS. O estado guardado continua o mesmo,
+// porque o evento toggle dispara normalmente ao fechar de verdade.
+document.addEventListener("click", e => {
+  const sum = e.target.closest("summary");
+  if (!sum) return;
+  const det = sum.parentElement;
+  if (!det || det.tagName !== "DETAILS" || !det.open) return;
+  if (det.classList.contains("fechando")) { e.preventDefault(); return; }
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  e.preventDefault();
+  det.classList.add("fechando");
+  setTimeout(() => {
+    det.classList.remove("fechando");
+    det.open = false;
+  }, 170);
+});
 
 if (codigoAmigo) telaAmigo(); else telaAdmin();

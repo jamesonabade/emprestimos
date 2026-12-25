@@ -121,3 +121,32 @@ details.cliente-b .btn-link-cliente{background:#2563eb;color:#fff}
 .carregando::before{content:"";display:block;width:34px;height:34px;margin:0 auto 14px;border-radius:50%;border:4px solid #bbf7d0;border-top-color:#16a34a;animation:girar .8s linear infinite}
 .aviso-atualizacao::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-2px;border-radius:50%;border:2px solid #bbf7d0;border-top-color:#16a34a;animation:girar .8s linear infinite}
 @keyframes girar{to{transform:rotate(360deg)}}
+
+/* Transições suaves e carregamento do comprovante */
+.card{box-shadow:0 2px 10px rgba(15,23,32,.08);transition:box-shadow .25s ease}
+button{transition:background-color .2s ease,color .2s ease,transform .12s ease,opacity .2s ease,box-shadow .2s ease}
+button:not(:disabled):hover{filter:brightness(1.06)}
+button:not(:disabled):active{transform:scale(.98)}
+button:disabled{opacity:.65;cursor:wait}
+summary{transition:color .2s ease}
+.cliente-resumo::after,.emprestimo-resumo::after{transition:transform .25s ease}
+details[open]>*:not(summary){animation:conteudoEntrando .28s ease both}
+details.fechando>*:not(summary){animation:conteudoSaindo .17s ease both}
+@keyframes conteudoEntrando{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes conteudoSaindo{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-6px)}}
+.modal-fundo{animation:fundoEntrando .2s ease both}
+.modal{animation:modalEntrando .28s cubic-bezier(.2,.8,.25,1) both}
+.modal-fundo.fechando{animation:fundoSaindo .18s ease both}
+.modal-fundo.fechando .modal{animation:modalSaindo .18s ease both}
+@keyframes fundoEntrando{from{opacity:0}to{opacity:1}}
+@keyframes fundoSaindo{from{opacity:1}to{opacity:0}}
+@keyframes modalEntrando{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes modalSaindo{from{opacity:1;transform:translateY(0) scale(1)}to{opacity:0;transform:translateY(12px) scale(.98)}}
+.icone-comprovante{position:relative;min-width:42px;min-height:34px}
+.icone-comprovante.carregando-comprovante{color:transparent;cursor:wait}
+.icone-comprovante.carregando-comprovante::after{content:"";position:absolute;inset:0;margin:auto;width:18px;height:18px;border-radius:50%;border:3px solid #bbf7d0;border-top-color:#16a34a;animation:girar .7s linear infinite}
+.comprovante-imagem{animation:conteudoEntrando .3s ease both}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+  .carregando::before,.aviso-atualizacao::before,.icone-comprovante.carregando-comprovante::after{animation:none!important}
+}
