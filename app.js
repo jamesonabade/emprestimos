@@ -23,6 +23,44 @@ function dataBR(iso) {
   return `${d}/${m}/${a}`;
 }
 function pct(taxa) { return String(Math.round(taxa * 10000) / 100).replace(".", ",") + "%"; }
+function diasAte(iso) {
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const [a, m, d] = String(iso).split("-").map(Number);
+  return Math.round((new Date(a, m - 1, d) - hoje) / 86400000);
+}
+function alertaPlanejada(emp) {
+  if (!emp.dataPlanejada || emp.status === "Quitado") return null;
+  const dias = diasAte(emp.dataPlanejada);
+  if (dias < 0) return { texto: "Data planejada vencida há " + (-dias) + (dias === -1 ? " dia" : " dias") + " (" + dataBR(emp.dataPlanejada) + ")", nivel: "vencida" };
+  if (dias === 0) return { texto: "Data planejada é hoje (" + dataBR(emp.dataPlanejada) + ")", nivel: "proxima" };
+  if (dias <= 7) return { texto: "Data planejada em " + dias + (dias === 1 ? " dia" : " dias") + " (" + dataBR(emp.dataPlanejada) + ")", nivel: "proxima" };
+  return { texto: "Data planejada: " + dataBR(emp.dataPlanejada), nivel: "normal" };
+}
+function linkDaPessoa(codigo) {
+  return location.origin + location.pathname + "?codigo=" + encodeURIComponent(codigo);
+}
+function caixaLink(pessoaNome, codigo) {
+  const link = linkDaPessoa(codigo);
+  const caixa = el("div", "aviso");
+  caixa.append(el("div", null, "Link do relatório de " + pessoaNome + " (envie só para essa pessoa):"));
+  const campoLink = input("text", link, { readonly: "readonly" });
+  campoLink.onclick = () => campoLink.select();
+  caixa.append(campoLink);
+  const btnCopiar = el("button", "primario", "Copiar link");
+  btnCopiar.onclick = async () => {
+    try { await navigator.clipboard.writeText(link); }
+    catch (_) { campoLink.select(); document.execCommand("copy"); }
+    btnCopiar.textContent = "Link copiado";
+    setTimeout(() => { btnCopiar.textContent = "Copiar link"; }, 2500);
+  };
+  caixa.append(btnCopiar);
+  if (navigator.share) {
+    const btnCompartilhar = el("button", "secundario", "Compartilhar");
+    btnCompartilhar.onclick = () => navigator.share({ title: "Relatório do empréstimo", url: link }).catch(() => {});
+    caixa.append(btnCompartilhar);
+  }
+  return caixa;
+}
 function erro(msg) {
   app.replaceChildren(el("div", "erro", msg));
 }
@@ -68,6 +106,10 @@ function emprestimoEl(emp, mostrarPessoa) {
     l.append(el("span", null, k), el("strong", null, v));
     box.append(l);
   }
+  const alerta = alertaPlanejada(emp);
+  if (alerta) box.append(el("div", "alerta " + alerta.nivel, alerta.texto));
+  else if (emp.dataPlanejada) box.append(el("p", "muted", "Data combinada para pagamento: " + dataBR(emp.dataPlanejada)));
+  if (emp.observacao) box.append(el("p", "muted", "Observação: " + emp.observacao));
   const det = el("details");
   det.append(el("summary", null, "Linha do tempo"));
   det.append(timelineEl(emp.timeline));
@@ -132,60 +174,28 @@ async function telaAdmin() {
   const topo = el("section", "card");
   topo.append(el("div", "rotulo", "Total a receber"));
   topo.append(el("div", "total", money(data.totalGeral)));
-  topo.append(el("p", "muted", "Atualizado em " + dataBR(data.atualizadoEm)));
+  topo.append(el("p", "muted", "Atualizado em " + dataBR(data.atualizadoEm) +
+    ". Toque num cliente para ver os empréstimos dele."));
   frag.append(topo);
 
+  // Alertas de data planejada (só visual, sem notificação externa).
+  const alertas = [];
   for (const pessoa of data.pessoas) {
-    const card = el("section", "card");
-    const head = el("div", "pessoa");
-    head.append(el("h2", null, pessoa.pessoa), el("div", "valor", money(pessoa.totalAtual)));
-    card.append(head);
     for (const emp of pessoa.emprestimos) {
-      card.append(emprestimoEl(emp));
-      if (emp.status !== "Quitado") { card.append(formPagamento(emp)); card.append(formCongelar(emp)); }
+      const a = alertaPlanejada(emp);
+      if (a && a.nivel !== "normal") alertas.push(pessoa.pessoa + ": " + a.texto);
     }
-    card.append(formComprovante(pessoa.pessoa));
-    const btnCodigo = el("button", "secundario", "Gerar link do relatório de " + pessoa.pessoa);
-    btnCodigo.onclick = async () => {
-      if (!confirm("Gerar um link novo invalida o link anterior de " + pessoa.pessoa + ". Continuar?")) return;
-      try {
-        const r = await admin("gerarCodigo", { pessoa: pessoa.pessoa });
-        const link = location.origin + location.pathname + "?codigo=" + encodeURIComponent(r.codigo);
-        const caixa = el("div", "aviso");
-        caixa.append(el("div", null, "Link de " + pessoa.pessoa + " (envie só para essa pessoa):"));
-        const campoLink = input("text", link, { readonly: "readonly" });
-        campoLink.onclick = () => campoLink.select();
-        caixa.append(campoLink);
-        const btnCopiar = el("button", "primario", "Copiar link");
-        btnCopiar.onclick = async () => {
-          try {
-            await navigator.clipboard.writeText(link);
-            btnCopiar.textContent = "Link copiado";
-          } catch (_) {
-            campoLink.select();
-            document.execCommand("copy");
-            btnCopiar.textContent = "Link copiado";
-          }
-          setTimeout(() => { btnCopiar.textContent = "Copiar link"; }, 2500);
-        };
-        caixa.append(btnCopiar);
-        if (navigator.share) {
-          const btnCompartilhar = el("button", "secundario", "Compartilhar");
-          btnCompartilhar.onclick = () => navigator.share({ title: "Relatório do empréstimo", url: link }).catch(() => {});
-          caixa.append(btnCompartilhar);
-        }
-        card.append(caixa);
-      } catch (e) { alert(e.message); }
-    };
-    card.append(btnCodigo);
-    const btnRevogar = el("button", "perigo", "Revogar link de " + pessoa.pessoa);
-    btnRevogar.onclick = async () => {
-      if (!confirm("Revogar o link de " + pessoa.pessoa + "? Ele para de funcionar na hora.")) return;
-      try { await admin("revogarCodigo", { pessoa: pessoa.pessoa }); alert("Link revogado."); }
-      catch (e) { alert(e.message); }
-    };
-    card.append(btnRevogar);
-    frag.append(card);
+  }
+  if (alertas.length) {
+    const caixa = el("section", "card");
+    caixa.append(el("h2", null, "Alertas de data planejada"));
+    for (const texto of alertas) caixa.append(el("div", "alerta proxima", texto));
+    caixa.append(el("p", "muted", "Alerta só visual nesta página."));
+    frag.append(caixa);
+  }
+
+  for (const pessoa of data.pessoas) {
+    frag.append(clienteEl(pessoa));
   }
   frag.append(formNovoEmprestimo(data.pessoas.map(p => p.pessoa)));
   const sair = el("button", "secundario", "Sair");
@@ -194,6 +204,144 @@ async function telaAdmin() {
   app.replaceChildren(frag);
 }
 
+function clienteEl(pessoa) {
+  const abertos = pessoa.emprestimos.filter(e => e.status !== "Quitado");
+  const congelados = abertos.filter(e => e.status === "Congelado").length;
+  const det = el("details", "card cliente");
+  const sum = el("summary", "cliente-resumo");
+  const esquerda = el("span");
+  esquerda.append(el("strong", null, pessoa.pessoa));
+  esquerda.append(el("span", "muted", " · " + abertos.length +
+    (abertos.length === 1 ? " empréstimo em aberto" : " empréstimos em aberto") +
+    (congelados ? " · " + congelados + " congelado(s)" : "")));
+  sum.append(esquerda, el("span", "valor", money(pessoa.totalAtual)));
+  det.append(sum);
+  // Link atual do cliente
+  if (pessoa.codigo) {
+    det.append(caixaLink(pessoa.pessoa, pessoa.codigo));
+  } else if (pessoa.linkRevogado) {
+    det.append(el("p", "muted", "Link revogado. Gere um novo para compartilhar de novo."));
+  } else {
+    det.append(el("p", "muted", "Este link foi criado antes de ficar acessível aqui. Gere um novo link uma vez e ele passa a aparecer nesta página."));
+  }
+  const btnCodigo = el("button", "secundario", "Gerar novo link de " + pessoa.pessoa);
+  btnCodigo.onclick = async () => {
+    if (!confirm("Gerar um link novo invalida o link anterior de " + pessoa.pessoa + ". Continuar?")) return;
+    try { await admin("gerarCodigo", { pessoa: pessoa.pessoa }); telaAdmin(); }
+    catch (e) { alert(e.message); }
+  };
+  det.append(btnCodigo);
+  if (!pessoa.linkRevogado) {
+    const btnRevogar = el("button", "perigo", "Revogar link de " + pessoa.pessoa);
+    btnRevogar.onclick = async () => {
+      if (!confirm("Revogar o link de " + pessoa.pessoa + "? Ele para de funcionar na hora.")) return;
+      try { await admin("revogarCodigo", { pessoa: pessoa.pessoa }); telaAdmin(); }
+      catch (e) { alert(e.message); }
+    };
+    det.append(btnRevogar);
+  }
+  for (const emp of pessoa.emprestimos) det.append(emprestimoAdminEl(emp));
+  det.append(comprovantesEl(pessoa.pessoa));
+  return det;
+}
+function emprestimoAdminEl(emp) {
+  const det = el("details", "emprestimo-bloco");
+  const sum = el("summary", "emprestimo-resumo");
+  const alerta = alertaPlanejada(emp);
+  sum.append(el("span", null, "Empréstimo de " + dataBR(emp.data) + " · " + emp.status +
+    (alerta && alerta.nivel !== "normal" ? " · " + alerta.texto : "")));
+  sum.append(el("span", "valor", money(emp.valorAtual)));
+  det.append(sum);
+  det.append(emprestimoEl(emp));
+  if (emp.pagamentos && emp.pagamentos.length) det.append(pagamentosEl(emp));
+  if (emp.status !== "Quitado") { det.append(formPagamento(emp)); det.append(formCongelar(emp)); }
+  det.append(formEditarEmprestimo(emp));
+  return det;
+}
+function pagamentosEl(emp) {
+  const box = el("section");
+  box.append(el("h3", null, "Pagamentos registrados"));
+  for (const pag of emp.pagamentos) {
+    const linha = el("div", "linha");
+    linha.append(el("span", null, dataBR(pag.data) + (pag.observacao ? " — " + pag.observacao : "")));
+    linha.append(el("strong", null, money(pag.valor)));
+    box.append(linha);
+    if (pag.id) {
+      const btn = el("button", "perigo pequeno", "Excluir este pagamento");
+      btn.onclick = async () => {
+        if (!confirm("Excluir o pagamento de " + money(pag.valor) + " de " + dataBR(pag.data) + "? O saldo volta a contar esse valor.")) return;
+        try { await admin("excluirPagamento", { pagamentoId: pag.id }); telaAdmin(); }
+        catch (e) { alert(e.message); }
+      };
+      box.append(btn);
+    }
+  }
+  return box;
+}
+function formEditarEmprestimo(emp) {
+  const det = el("details");
+  det.append(el("summary", null, "Editar empréstimo"));
+  const nome = input("text", emp.pessoa, { autocomplete: "off" });
+  const data = input("date", emp.data);
+  const valor = input("number", String(emp.principalInicial), { min: "0.01", step: "0.01", inputmode: "decimal" });
+  const taxa = input("number", String(Math.round(emp.taxaMensal * 10000) / 100), { min: "0", max: "20", step: "0.1", inputmode: "decimal" });
+  const planejada = input("date", emp.dataPlanejada || "");
+  const obs = input("text", emp.observacao || "", { placeholder: "Observação (opcional)", maxlength: 200 });
+  det.append(campo("Pessoa", nome), campo("Data do empréstimo", data),
+    campo("Valor emprestado (R$)", valor), campo("Taxa ao mês (%)", taxa),
+    campo("Data planejada para pagamento (opcional)", planejada), campo("Observação", obs));
+  det.append(el("p", "muted", "A data planejada gera só um alerta visual nesta página."));
+  const btn = el("button", null, "Salvar alterações");
+  btn.onclick = async () => {
+    try {
+      await admin("editarEmprestimo", {
+        id: emp.id, pessoa: nome.value, data: data.value,
+        principal: Number(valor.value), taxaMensal: Number(taxa.value) / 100,
+        dataPlanejada: planejada.value || "", observacao: obs.value
+      });
+      telaAdmin();
+    } catch (e) { alert(e.message); }
+  };
+  det.append(btn);
+  return det;
+}
+function comprovantesEl(pessoaNome) {
+  const det = el("details");
+  det.append(el("summary", null, "Comprovantes de " + pessoaNome));
+  const lista = el("div");
+  det.append(lista);
+  let carregado = false;
+  async function carregar() {
+    lista.replaceChildren(el("p", "muted", "Carregando comprovantes..."));
+    try {
+      const r = await admin("listarComprovantes", { pessoa: pessoaNome });
+      lista.replaceChildren();
+      if (!r.arquivos.length) lista.append(el("p", "muted", "Nenhum comprovante salvo ainda."));
+      for (const arq of r.arquivos) {
+        const linha = el("div", "linha");
+        const link = el("a", null, arq.nome);
+        link.href = arq.url; link.target = "_blank"; link.rel = "noopener noreferrer";
+        linha.append(link);
+        linha.append(el("span", "muted", dataBR(arq.data) + " · " + Math.max(1, Math.round(arq.tamanho / 1024)) + " KB"));
+        lista.append(linha);
+        const btn = el("button", "perigo pequeno", "Excluir comprovante");
+        btn.onclick = async () => {
+          if (!confirm("Excluir o comprovante " + arq.nome + "? Ele vai para a lixeira do Drive.")) return;
+          try { await admin("excluirComprovante", { pessoa: pessoaNome, fileId: arq.id }); carregar(); }
+          catch (e) { alert(e.message); }
+        };
+        lista.append(btn);
+      }
+    } catch (e) {
+      lista.replaceChildren(el("div", "erro", e.message));
+    }
+  }
+  det.addEventListener("toggle", () => {
+    if (det.open && !carregado) { carregado = true; carregar(); }
+  });
+  det.append(formComprovante(pessoaNome, carregar));
+  return det;
+}
 function formNovoEmprestimo(pessoas) {
   const card = el("section", "card");
   card.append(el("h2", null, "Novo empréstimo"));
@@ -208,14 +356,19 @@ function formNovoEmprestimo(pessoas) {
   const data = input("date", new Date().toISOString().slice(0, 10));
   const valor = input("number", "", { min: "0.01", step: "0.01", inputmode: "decimal", placeholder: "Ex.: 1000" });
   const taxa = input("number", "5", { min: "0", max: "20", step: "0.1", inputmode: "decimal" });
+  const planejada = input("date", "");
+  const obs = input("text", "", { placeholder: "Observação (opcional)", maxlength: 200 });
   card.append(campo("Pessoa (nova ou já cadastrada)", nome), campo("Data", data),
-    campo("Valor emprestado (R$)", valor), campo("Taxa ao mês (%)", taxa));
+    campo("Valor emprestado (R$)", valor), campo("Taxa ao mês (%)", taxa),
+    campo("Data planejada para pagamento (opcional)", planejada), campo("Observação", obs));
+  card.append(el("p", "muted", "A data planejada gera só um alerta visual nesta página."));
   const btn = el("button", null, "Cadastrar empréstimo");
   btn.onclick = async () => {
     try {
       await admin("criarEmprestimo", {
         pessoa: nome.value, data: data.value,
-        principal: Number(valor.value), taxaMensal: Number(taxa.value) / 100
+        principal: Number(valor.value), taxaMensal: Number(taxa.value) / 100,
+        dataPlanejada: planejada.value || "", observacao: obs.value
       });
       telaAdmin();
     } catch (e) { alert(e.message); }
@@ -261,7 +414,7 @@ function formCongelar(emp) {
   det.append(btn);
   return det;
 }
-function formComprovante(pessoa) {
+function formComprovante(pessoa, aoEnviar) {
   const det = el("details");
   det.append(el("summary", null, "Anexar comprovante"));
   const arquivo = input("file", null, { accept: "image/jpeg,image/png,image/webp,application/pdf" });
@@ -282,6 +435,7 @@ function formComprovante(pessoa) {
         pessoa, fileName: file.name, mimeType: file.type, base64
       });
       alert("Comprovante salvo no Drive: " + r.nome);
+      if (aoEnviar) aoEnviar();
     } catch (e) { alert(e.message); }
   };
   det.append(btn);

@@ -23,9 +23,9 @@ nem código para ninguém.
    próprio script acessando sua planilha e seu Drive).
 6. Abra **Registro de execução** e copie:
    - o **código de administrador** (guarde em lugar seguro);
-   - o código inicial de cada pessoa (você também pode gerar links
-     novos depois, pelo app).
-   Eles aparecem uma única vez; no servidor ficam só os hashes.
+   - o código inicial de cada pessoa (ele também fica guardado na
+     planilha privada e aparece na sua página, no cliente expandido).
+   O código de administrador aparece uma única vez; dele só fica o hash.
 7. Clique em **Implantar → Nova implantação → Aplicativo da web**:
    - Executar como: **Eu** (sua conta);
    - Quem pode acessar: **Qualquer pessoa** (é o código secreto que
@@ -41,9 +41,11 @@ nem código para ninguém.
    `https://jamesonabade.github.io/emprestimos/`.
 3. Abra o endereço no celular, entre com o código de administrador e
    confira Net e Fabrício.
-4. Para cada amigo, toque em **Gerar link do relatório** e envie o link
-   só para ele. O mesmo link atualiza sozinho para sempre; gerar um
-   novo invalida o anterior.
+4. Toque num cliente para expandir: o link atual dele aparece com
+   botão **Copiar link**. Envie só para aquela pessoa. O mesmo link
+   atualiza sozinho para sempre; gerar um novo invalida o anterior.
+   Links criados antes desta versão não ficaram guardados: gere um
+   novo uma vez e ele passa a aparecer na página.
 
 ## Atualizações futuras
 

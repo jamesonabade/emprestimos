@@ -27,3 +27,13 @@ label{font-size:.9rem;font-weight:600;color:#334155}
 .aviso{background:#fef9c3;color:#713f12;border-radius:10px;padding:12px;margin:0 0 14px;font-size:.93rem;word-break:break-all}
 details summary{cursor:pointer;font-weight:700;color:#14532d;padding:8px 0}
 .oculto{display:none}
+details.cliente{padding:6px 16px}
+.cliente-resumo{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 0;font-size:1.05rem}
+.emprestimo-bloco{border-top:1px solid #e5ebef;margin-top:10px;padding-top:4px}
+.emprestimo-resumo{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.alerta{border-radius:10px;padding:10px 12px;margin:8px 0;font-size:.93rem;font-weight:600}
+.alerta.vencida{background:#fee2e2;color:#991b1b}
+.alerta.proxima{background:#fef9c3;color:#713f12}
+.alerta.normal{background:#e8f0ea;color:#14532d}
+button.pequeno{padding:8px 12px;font-size:.9rem}
+a{color:#14532d;font-weight:600;word-break:break-all}

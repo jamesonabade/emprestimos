@@ -16,12 +16,18 @@ nunca a página.
    **somente** os empréstimos daquela pessoa. Código errado, revogado
    ou inventado recebe sempre a mesma resposta genérica, sem confirmar
    se a pessoa existe.
-3. **Só o hash fica guardado.** Nem o código do amigo nem o seu código
-   de administrador ficam salvos em texto puro: o servidor guarda só a
-   "impressão digital" (hash SHA-256). Se alguém lesse a planilha, não
-   conseguiria reconstruir os códigos.
+3. **Código do amigo guardado na planilha privada.** Para você conseguir
+   recuperar o link de cada pessoa na sua página, o código dela fica
+   guardado em texto puro numa coluna da planilha mestre privada, além
+   do hash usado na conferência. Ele só é mostrado na sua área, depois
+   de entrar com o código de administrador. O tradeoff honesto: quem
+   tiver acesso à sua planilha ou ao seu Drive consegue ver os links
+   dos amigos. Por isso a planilha continua privada, sem
+   compartilhamento. Já o seu código de administrador continua só como
+   hash: ele não fica salvo em texto puro em lugar nenhum.
 4. **Escrita só com código de administrador.** Cadastrar empréstimo,
-   registrar pagamento, anexar comprovante, gerar ou revogar link:
+   registrar/excluir pagamento, editar empréstimo, anexar/listar/excluir
+   comprovante, gerar ou revogar link:
    tudo exige o seu código de administrador, conferido no servidor a
    cada ação. O código do amigo **nunca** escreve nada, só lê o próprio
    relatório.

@@ -3,8 +3,10 @@
  *
  * Segurança:
  * - Executa como o dono (Jameson). A planilha e as pastas continuam privadas.
- * - Amigo só lê o próprio relatório com código secreto longo; no servidor
- *   guardamos apenas o hash SHA-256 do código, nunca o código em si.
+ * - Amigo só lê o próprio relatório com código secreto longo, validado
+ *   pelo hash SHA-256. O código também fica em claro numa coluna da
+ *   planilha privada, para o admin recuperar o link na página; ele só é
+ *   retornado em ações administrativas autenticadas.
  * - Escrita exige o código de administrador (hash nas Propriedades do
  *   Script). Código de amigo nunca escreve.
  * - Nenhum segredo neste arquivo. IDs abaixo são só endereços, não senhas,
@@ -23,9 +25,9 @@ var SHEETS = {
   FREEZES: '_sistema_congelamentos'
 };
 var HEADERS = {
-  LOANS: ['id', 'pessoa', 'data', 'principal', 'taxaMensal', 'criadoEm'],
+  LOANS: ['id', 'pessoa', 'data', 'principal', 'taxaMensal', 'criadoEm', 'dataPlanejada', 'observacao'],
   PAYMENTS: ['id', 'emprestimoId', 'data', 'valor', 'observacao', 'comprovanteUrl', 'criadoEm'],
-  PEOPLE: ['pessoa', 'codigoHash', 'codigoCriadoEm', 'revogado'],
+  PEOPLE: ['pessoa', 'codigoHash', 'codigoCriadoEm', 'revogado', 'codigo'],
   FREEZES: ['id', 'emprestimoId', 'inicio', 'fim', 'criadoEm']
 };
 
@@ -62,6 +64,10 @@ function doPost(e) {
       if (action === 'revogarCodigo') return json_({ ok: true, data: revokeCode_(body) });
       if (action === 'congelar') return json_({ ok: true, data: freezeLoan_(body) });
       if (action === 'descongelar') return json_({ ok: true, data: unfreezeLoan_(body) });
+      if (action === 'editarEmprestimo') return json_({ ok: true, data: editLoan_(body) });
+      if (action === 'excluirPagamento') return json_({ ok: true, data: deletePayment_(body) });
+      if (action === 'listarComprovantes') return json_({ ok: true, data: listReceipts_(body) });
+      if (action === 'excluirComprovante') return json_({ ok: true, data: deleteReceipt_(body) });
       return json_({ ok: false, error: 'Ação inválida.' });
     } finally {
       lock.releaseLock();
@@ -118,8 +124,9 @@ function newSecretCode_() {
  * Rode UMA vez no editor do Apps Script (botão Executar).
  * Cria as abas do sistema, importa os empréstimos da aba Controle,
  * gera o código de administrador e um código por pessoa.
- * Os códigos aparecem UMA vez no registro de execução: copie e guarde.
- * No servidor ficam só os hashes.
+ * O código de administrador aparece UMA vez no registro: copie e guarde
+ * (dele só fica o hash). O código de cada pessoa fica também na coluna
+ * `codigo` da planilha privada, para o admin recuperar o link na página.
  */
 function configurar() {
   var ss = spreadsheet_();
@@ -160,7 +167,7 @@ function configurar() {
     var existing = findPerson_(nome);
     if (!existing || !existing.codigoHash) {
       var code = newSecretCode_();
-      upsertPerson_(nome, sha256Hex_(code), false);
+      upsertPerson_(nome, sha256Hex_(code), false, code);
       Logger.log('CÓDIGO DE ' + nome + ' (copie agora): ' + code);
     }
   });
@@ -184,14 +191,42 @@ function spreadsheet_() {
 }
 function ensureSheet_(ss, name, headers) {
   var sh = ss.getSheetByName(name) || ss.insertSheet(name);
-  if (sh.getLastRow() === 0) sh.appendRow(headers);
+  if (sh.getLastRow() === 0) {
+    sh.appendRow(headers);
+  } else {
+    // Migração: acrescenta cabeçalhos novos sem mexer nos existentes.
+    var atuais = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String);
+    headers.forEach(function (h) {
+      if (atuais.indexOf(h) === -1) {
+        atuais.push(h);
+        sh.getRange(1, atuais.length).setValue(h);
+      }
+    });
+  }
   sh.hideSheet();
   return sh;
+}
+function ensureHeaders_(name) {
+  var key = Object.keys(SHEETS).filter(function (k) { return SHEETS[k] === name; })[0];
+  if (key) ensureSheet_(spreadsheet_(), name, HEADERS[key]);
+}
+function columnIndex_(name, header) {
+  ensureHeaders_(name);
+  var sh = sheet_(name);
+  var headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  return headers.indexOf(header) + 1; // 1-based; 0 se não existir
+}
+function setCellByHeader_(name, row, header, value) {
+  var col = columnIndex_(name, header);
+  if (col > 0) sheet_(name).getRange(row, col).setValue(value);
 }
 function sheet_(name) {
   var ss = spreadsheet_();
   var sh = ss.getSheetByName(name);
-  if (!sh && name === SHEETS.FREEZES) sh = ensureSheet_(ss, SHEETS.FREEZES, HEADERS.FREEZES);
+  if (!sh) {
+    var key = Object.keys(SHEETS).filter(function (k) { return SHEETS[k] === name; })[0];
+    if (key) sh = ensureSheet_(ss, name, HEADERS[key]);
+  }
   if (!sh) throw new Error('Sistema ainda não configurado. Rode configurar().');
   return sh;
 }
@@ -218,10 +253,18 @@ function findPerson_(nome) {
   }
   return null;
 }
-function upsertPerson_(nome, codigoHash, revogado) {
+function upsertPerson_(nome, codigoHash, revogado, codigo) {
+  ensureHeaders_(SHEETS.PEOPLE);
   var existing = findPerson_(nome);
   var sh = sheet_(SHEETS.PEOPLE);
-  var row = [nome, codigoHash, new Date().toISOString(), revogado ? 'sim' : 'não'];
+  var headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  var values = {
+    pessoa: nome, codigoHash: codigoHash,
+    codigoCriadoEm: new Date().toISOString(),
+    revogado: revogado ? 'sim' : 'não',
+    codigo: codigo != null ? codigo : (existing ? String(existing.codigo || '') : '')
+  };
+  var row = headers.map(function (h) { return values[h] != null ? values[h] : ''; });
   if (existing) sh.getRange(existing._row, 1, 1, row.length).setValues([row]);
   else sh.appendRow(row);
 }
@@ -366,6 +409,8 @@ function computeLoan_(loan, payments, asOf, freezes) {
     mesesDecorridos: completeMonths_(start, asOf),
     principalRestante: principal, jurosEmAberto: unpaidInterest,
     valorAtual: balance, totalPago: totalPaid, congelado: congelado,
+    dataPlanejada: loan.dataPlanejada ? (loan.dataPlanejada instanceof Date ? fmtDate_(loan.dataPlanejada) : String(loan.dataPlanejada).slice(0, 10)) : null,
+    observacao: String(loan.observacao || ''),
     status: balance <= 0 ? 'Quitado' : (congelado ? 'Congelado' : 'Em aberto'),
     timeline: timeline
   };
@@ -386,7 +431,7 @@ function allLoansComputed_() {
     var ownFreezes = freezes.filter(function (f) { return String(f.emprestimoId) === String(loan.id); });
     var computed = computeLoan_(loan, own, asOf, ownFreezes);
     computed.pagamentos = own.map(function (p) {
-      return { data: String(p.data), valor: Number(p.valor), observacao: String(p.observacao || '') };
+      return { id: String(p.id), data: String(p.data), valor: Number(p.valor), observacao: String(p.observacao || '') };
     });
     return computed;
   });
@@ -431,6 +476,12 @@ function reportForCode_(code) {
 
 function adminData_() {
   var people = groupByPerson_(allLoansComputed_());
+  people.forEach(function (p) {
+    var person = findPerson_(p.pessoa);
+    var revogado = person && String(person.revogado).toLowerCase() === 'sim';
+    p.codigo = (!revogado && person && person.codigo) ? String(person.codigo) : null;
+    p.linkRevogado = !!revogado;
+  });
   var total = people.reduce(function (s, p) { return round2_(s + p.totalAtual); }, 0);
   return { pessoas: people, totalGeral: total, atualizadoEm: fmtDate_(new Date()) };
 }
@@ -447,17 +498,60 @@ function cleanAmount_(value, label) {
   return round2_(n);
 }
 
-function createLoan_(body) {
+function cleanPlannedDate_(value) {
+  if (!value) return '';
+  return fmtDate_(parseDate_(value));
+}
+function appendByHeaders_(name, values) {
+  ensureHeaders_(name);
+  var sh = sheet_(name);
+  var headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  sh.appendRow(headers.map(function (h) { return values[h] != null ? values[h] : ''; }));
+}
+function validateLoanFields_(body) {
   var pessoa = cleanName_(body.pessoa);
   var data = parseDate_(body.data);
   if (data > new Date()) throw new Error('A data do empréstimo não pode ser futura.');
   var principal = cleanAmount_(body.principal, 'Valor');
   var taxa = Number(body.taxaMensal);
   if (!isFinite(taxa) || taxa < 0 || taxa > 0.2) throw new Error('Taxa inválida (0% a 20% ao mês).');
+  return {
+    pessoa: pessoa, data: fmtDate_(data), principal: principal, taxaMensal: taxa,
+    dataPlanejada: cleanPlannedDate_(body.dataPlanejada),
+    observacao: String(body.observacao || '').trim().slice(0, 200)
+  };
+}
+function createLoan_(body) {
+  var f = validateLoanFields_(body);
   var id = Utilities.getUuid();
-  appendRow_(SHEETS.LOANS, [id, pessoa, fmtDate_(data), principal, taxa, new Date().toISOString()]);
-  if (!findPerson_(pessoa)) upsertPerson_(pessoa, '', false);
-  ensurePersonFolder_(pessoa);
+  appendByHeaders_(SHEETS.LOANS, {
+    id: id, pessoa: f.pessoa, data: f.data, principal: f.principal,
+    taxaMensal: f.taxaMensal, criadoEm: new Date().toISOString(),
+    dataPlanejada: f.dataPlanejada, observacao: f.observacao
+  });
+  if (!findPerson_(f.pessoa)) upsertPerson_(f.pessoa, '', false, '');
+  ensurePersonFolder_(f.pessoa);
+  return adminData_();
+}
+function editLoan_(body) {
+  var loanId = String(body.id || '');
+  var loan = readRows_(SHEETS.LOANS).filter(function (l) { return String(l.id) === loanId; })[0];
+  if (!loan) throw new Error('Empréstimo não encontrado.');
+  var f = validateLoanFields_(body);
+  ['pessoa', 'data', 'principal', 'taxaMensal', 'dataPlanejada', 'observacao'].forEach(function (h) {
+    setCellByHeader_(SHEETS.LOANS, loan._row, h, f[h]);
+  });
+  if (!findPerson_(f.pessoa)) upsertPerson_(f.pessoa, '', false, '');
+  ensurePersonFolder_(f.pessoa);
+  return adminData_();
+}
+function deletePayment_(body) {
+  var paymentId = String(body.pagamentoId || '');
+  var payment = readRows_(SHEETS.PAYMENTS).filter(function (p) {
+    return String(p.id) === paymentId;
+  })[0];
+  if (!payment) throw new Error('Pagamento não encontrado.');
+  sheet_(SHEETS.PAYMENTS).deleteRow(payment._row);
   return adminData_();
 }
 
@@ -509,19 +603,59 @@ function attachReceipt_(body) {
   return { nome: file.getName(), pasta: pessoa };
 }
 
+function personFolder_(pessoa) {
+  if (CONFIG.COMPROVANTES_FOLDER_ID.indexOf('COLE_AQUI') === 0) return null;
+  var root = DriveApp.getFolderById(CONFIG.COMPROVANTES_FOLDER_ID);
+  var it = root.getFoldersByName(pessoa);
+  return it.hasNext() ? it.next() : null;
+}
+function listReceipts_(body) {
+  var pessoa = cleanName_(body.pessoa);
+  var folder = personFolder_(pessoa);
+  var arquivos = [];
+  if (folder) {
+    var it = folder.getFiles();
+    while (it.hasNext()) {
+      var file = it.next();
+      arquivos.push({
+        id: file.getId(), nome: file.getName(),
+        data: fmtDate_(file.getDateCreated()), tamanho: file.getSize(),
+        url: file.getUrl()
+      });
+    }
+    arquivos.sort(function (a, b) { return a.data < b.data ? 1 : -1; });
+  }
+  return { pessoa: pessoa, arquivos: arquivos };
+}
+function deleteReceipt_(body) {
+  var pessoa = cleanName_(body.pessoa);
+  var fileId = String(body.fileId || '');
+  if (!/^[\w-]{10,}$/.test(fileId)) throw new Error('Arquivo inválido.');
+  var folder = personFolder_(pessoa);
+  if (!folder) throw new Error('Pasta de comprovantes não encontrada.');
+  var file = DriveApp.getFileById(fileId);
+  var parents = file.getParents();
+  var dentro = false;
+  while (parents.hasNext()) {
+    if (parents.next().getId() === folder.getId()) dentro = true;
+  }
+  if (!dentro) throw new Error('Arquivo não está na pasta desta pessoa.');
+  file.setTrashed(true);
+  return listReceipts_({ pessoa: pessoa });
+}
+
 function rotateCode_(body) {
   var pessoa = cleanName_(body.pessoa);
   if (!findPerson_(pessoa)) throw new Error('Pessoa não encontrada.');
   var code = newSecretCode_();
-  upsertPerson_(pessoa, sha256Hex_(code), false);
-  // O código em claro só aparece nesta resposta, uma vez, para o admin.
+  upsertPerson_(pessoa, sha256Hex_(code), false, code);
   return { pessoa: pessoa, codigo: code };
 }
 function revokeCode_(body) {
   var pessoa = cleanName_(body.pessoa);
   var person = findPerson_(pessoa);
   if (!person) throw new Error('Pessoa não encontrada.');
-  upsertPerson_(pessoa, String(person.codigoHash || ''), true);
+  upsertPerson_(pessoa, String(person.codigoHash || ''), true, '');
   return { pessoa: pessoa, revogado: true };
 }
 
