@@ -88,3 +88,8 @@ details.cliente[open]>.cliente-resumo::after{transform:rotate(90deg)}
 .linha-comprovante{display:flex;align-items:center;gap:10px;margin:8px 0}
 .icone-comprovante{width:auto;margin:0;padding:6px 10px;background:#e8f0ea;border-radius:8px;font-size:1.1rem;line-height:1}
 .comprovante-modal{max-width:640px}
+
+details.cliente-a{background:#f0fdf4;border-color:#bbf7d0}
+details.cliente-b{background:#ecfdf5;border-color:#6ee7b7}
+details.cliente-a .cliente-conteudo{border-top-color:#bbf7d0}
+details.cliente-b .cliente-conteudo{border-top-color:#6ee7b7}

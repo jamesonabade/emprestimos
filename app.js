@@ -304,9 +304,9 @@ async function telaAdmin() {
     }
   }
 
-  for (const pessoa of data.pessoas) {
-    frag.append(clienteEl(pessoa));
-  }
+  data.pessoas.forEach((pessoa, i) => {
+    frag.append(clienteEl(pessoa, i));
+  });
   if (!data.pessoas.length) {
     frag.append(el("section", "card", "Nenhum cliente ainda. Toque no + para cadastrar um empréstimo."));
   }
@@ -352,8 +352,8 @@ function relatorioAdminEl(data) {
   return det;
 }
 
-function clienteEl(pessoa) {
-  const det = el("details", "card cliente");
+function clienteEl(pessoa, indice) {
+  const det = el("details", "card cliente " + (indice % 2 ? "cliente-b" : "cliente-a"));
   if (clientesExpandidos.has(pessoa.pessoa)) det.open = true;
   const sum = el("summary", "cliente-resumo");
   sum.append(el("strong", null, pessoa.pessoa));
