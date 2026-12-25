@@ -365,37 +365,6 @@ function relatorioAdminEl(data) {
     grade.append(item);
   }
   det.append(grade);
-  const linhas = [
-    ["Principal ainda na rua", money(principalRestante)],
-    ["Juros em aberto a receber", money(jurosAReceber)],
-    ["Clientes", String(data.pessoas.length)],
-    ["Empréstimos em aberto", String(ativos.length)],
-    ["Empréstimos quitados", String(quitados.length)],
-    ["Congelados", String(congelados.length)],
-    ["Datas planejadas vencidas", String(vencidos.length)],
-    ["Taxa média ponderada", pct(taxaMedia) + " ao mês"],
-    ["Valor médio por empréstimo", emprestimos.length ? money(totalEmprestado / emprestimos.length) : money(0)]
-  ];
-  if (maior && maior.totalAtual > 0) {
-    linhas.push(["Maior valor em aberto", maior.pessoa + " · " + money(maior.totalAtual)]);
-  }
-  for (const [k, v] of linhas) {
-    const l = el("div", "linha");
-    l.append(el("span", null, k), el("strong", null, v));
-    det.append(l);
-  }
-  if (proximos.length) {
-    det.append(el("h4", null, "Próximas datas planejadas"));
-    for (const e of proximos) {
-      const l = el("div", "linha");
-      l.append(el("span", null, e.pessoa + " · " + dataBR(e.dataPlanejada)));
-      l.append(el("strong", null, money(e.valorAtual)));
-      det.append(l);
-    }
-  }
-  det.append(el("p", "muted",
-    "Lucro realizado é o que já entrou acima do principal devolvido. " +
-    "Juros em aberto ainda não são lucro, só viram quando pagarem."));
   return det;
 }
 
@@ -467,7 +436,6 @@ function emprestimoAdminEl(emp) {
   const det = el("details", "emprestimo-bloco");
   const sum = el("summary", "emprestimo-resumo");
   sum.append(el("span", null, dataBR(emp.data) + " · emprestado " + money(emp.principalInicial)));
-  sum.append(el("span", "valor", money(emp.valorAtual)));
   det.append(sum);
   det.append(emprestimoEl(emp, false,
     (ev, btn) => abrirComprovanteAdmin(emp.pessoa, ev.comprovanteId, btn)));
