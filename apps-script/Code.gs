@@ -66,6 +66,7 @@ function doPost(e) {
       if (action === 'congelar') return json_({ ok: true, data: freezeLoan_(body) });
       if (action === 'descongelar') return json_({ ok: true, data: unfreezeLoan_(body) });
       if (action === 'editarEmprestimo') return json_({ ok: true, data: editLoan_(body) });
+      if (action === 'excluirEmprestimo') return json_({ ok: true, data: deleteLoan_(body) });
       if (action === 'excluirPagamento') return json_({ ok: true, data: deletePayment_(body) });
       if (action === 'listarComprovantes') return json_({ ok: true, data: listReceipts_(body) });
       if (action === 'verComprovanteAdmin') return json_({ ok: true, data: viewReceiptAdmin_(body) });
@@ -659,6 +660,30 @@ function editLoan_(body) {
   ensurePersonFolder_(f.pessoa);
   return adminData_();
 }
+function deleteLoan_(body) {
+  var loanId = String(body.id || '');
+  var loan = readRows_(SHEETS.LOANS).filter(function (l) { return String(l.id) === loanId; })[0];
+  if (!loan) throw new Error('Empréstimo não encontrado.');
+  // Comprovantes vinculados vão para a lixeira do Drive.
+  var folder = personFolder_(String(loan.pessoa));
+  if (folder) {
+    var it = folder.getFiles();
+    while (it.hasNext()) {
+      var file = it.next();
+      if (file.getName().indexOf('emprestimo-' + loanId + '-') === 0) file.setTrashed(true);
+    }
+  }
+  // Pagamentos e congelamentos do empréstimo, de baixo para cima.
+  [SHEETS.PAYMENTS, SHEETS.FREEZES].forEach(function (nome) {
+    readRows_(nome)
+      .filter(function (r) { return String(r.emprestimoId) === loanId; })
+      .sort(function (a, b) { return b._row - a._row; })
+      .forEach(function (r) { sheet_(nome).deleteRow(r._row); });
+  });
+  sheet_(SHEETS.LOANS).deleteRow(loan._row);
+  return adminData_();
+}
+
 function deletePayment_(body) {
   var paymentId = String(body.pagamentoId || '');
   var payment = readRows_(SHEETS.PAYMENTS).filter(function (p) {

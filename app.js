@@ -537,6 +537,20 @@ function abrirModalEditarEmprestimo(emp) {
   } else {
     janela.modal.append(campo("Comprovante", arquivo));
   }
+  const btnExcluirEmprestimo = el("button", "perigo btn-excluir-emprestimo", "🗑 Excluir empréstimo");
+  btnExcluirEmprestimo.type = "button";
+  btnExcluirEmprestimo.onclick = async () => {
+    if (!confirm("Excluir este empréstimo de " + money(emp.principalInicial) + " de " +
+      dataBR(emp.data) + "? Pagamentos, congelamentos e comprovantes dele também serão excluídos.")) return;
+    btnExcluirEmprestimo.disabled = true;
+    try {
+      await admin("excluirEmprestimo", { id: emp.id });
+      clientesExpandidos.add(emp.pessoa);
+      janela.fechar();
+      telaAdmin();
+    } catch (e) { btnExcluirEmprestimo.disabled = false; alert(e.message); }
+  };
+  janela.modal.append(btnExcluirEmprestimo);
   const btnSalvar = acoesJanela(janela, "Salvar alterações");
   btnSalvar.onclick = async () => {
     const file = emp.comprovanteInicialId ? null : (arquivo.files && arquivo.files[0]);

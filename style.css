@@ -111,3 +111,5 @@ details.cliente-b button:not(.icone-excluir):not(.btn-fechar){background:#2563eb
 details.cliente-b button.secundario{background:#bfdbfe;color:#1e3a8a}
 details.cliente-a .btn-link-cliente{background:#16a34a;color:#fff}
 details.cliente-b .btn-link-cliente{background:#2563eb;color:#fff}
+
+.btn-excluir-emprestimo{margin-top:16px}
