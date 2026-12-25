@@ -338,6 +338,20 @@ function renderAmigo(data, estado, cache) {
     topo.append(el("div", "total", money(data.totalAtual)));
     topo.append(el("p", "muted", "Atualizado em " + dataBR(data.atualizadoEm) +
       ". Guarde este link: ele sempre mostra os valores de hoje."));
+    const btnPix = el("button", "primario btn-pix", "Chave PIX: jamesonabade@gmail.com");
+    btnPix.type = "button";
+    btnPix.title = "Copiar chave PIX";
+    btnPix.onclick = async () => {
+      try { await navigator.clipboard.writeText("jamesonabade@gmail.com"); }
+      catch (_) {
+        const campo = input("text", "jamesonabade@gmail.com", { readonly: "readonly" });
+        document.body.append(campo); campo.select();
+        document.execCommand("copy"); campo.remove();
+      }
+      btnPix.textContent = "✓ Chave PIX copiada";
+      setTimeout(() => { btnPix.textContent = "Chave PIX: jamesonabade@gmail.com"; }, 2500);
+    };
+    topo.append(btnPix);
     frag.append(topo);
     const emprestimosOrdenados = data.emprestimos.slice()
       .sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : 0);
