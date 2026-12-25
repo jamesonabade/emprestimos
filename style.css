@@ -67,3 +67,7 @@ details.cliente[open]>.cliente-resumo::after{transform:rotate(90deg)}
 .modal-acoes button{margin:0}
 .sair-discreto{display:block;width:auto;margin:18px auto 0;padding:6px 10px;background:transparent;color:#5b6b7a;font-size:.85rem;font-weight:500}
 @media (min-width:640px){.modal-fundo{align-items:center}}
+
+.icone-excluir{width:auto;margin:0;padding:6px 10px;background:#fee2e2;color:#991b1b;border-radius:8px;font-size:1rem;line-height:1}
+.linha-icone{display:flex;justify-content:flex-end;margin-top:6px}
+.comprovante .linha{gap:10px}

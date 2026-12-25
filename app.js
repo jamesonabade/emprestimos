@@ -64,6 +64,14 @@ function caixaLink(pessoaNome, codigo) {
   }
   return caixa;
 }
+function iconeExcluir(titulo, aoClicar) {
+  const btn = el("button", "icone-excluir", "🗑");
+  btn.type = "button";
+  btn.title = titulo;
+  btn.setAttribute("aria-label", titulo);
+  btn.onclick = aoClicar;
+  return btn;
+}
 function erro(msg) {
   btnNovo.classList.add("oculto");
   app.replaceChildren(el("div", "erro", msg));
@@ -229,34 +237,29 @@ function clienteEl(pessoa) {
   } else {
     conteudo.append(el("p", "muted", "Ainda não há link acessível aqui. Gere um link e ele fica salvo nesta página."));
   }
-  const botoesLink = el("div", "botoes");
-  const btnCodigo = el("button", "secundario",
-    pessoa.codigo || pessoa.linkRevogado ? "Gerar novo link" : "Gerar link");
-  if (!pessoa.codigo) btnCodigo.classList.add("unico");
-  btnCodigo.onclick = async () => {
-    if (pessoa.codigo && !confirm("Gerar um link novo invalida o link anterior de " + pessoa.pessoa + ". Continuar?")) return;
-    btnCodigo.disabled = true;
-    try {
-      await admin("gerarCodigo", { pessoa: pessoa.pessoa });
-      // Mantém o cliente aberto: o link novo (vindo do servidor) aparece na hora.
-      clientesExpandidos.add(pessoa.pessoa);
-      telaAdmin();
-    } catch (e) { btnCodigo.disabled = false; alert(e.message); }
-  };
-  botoesLink.append(btnCodigo);
   if (pessoa.codigo) {
-    const btnRevogar = el("button", "perigo", "Revogar link");
-    btnRevogar.onclick = async () => {
-      if (!confirm("Revogar o link de " + pessoa.pessoa + "? Ele para de funcionar na hora.")) return;
+    const linhaExcluir = el("div", "linha-icone");
+    linhaExcluir.append(iconeExcluir("Excluir link de " + pessoa.pessoa, async () => {
+      if (!confirm("Excluir o link de " + pessoa.pessoa + "? Ele para de funcionar na hora.")) return;
       try {
         await admin("revogarCodigo", { pessoa: pessoa.pessoa });
         clientesExpandidos.add(pessoa.pessoa);
         telaAdmin();
       } catch (e) { alert(e.message); }
+    }));
+    conteudo.append(linhaExcluir);
+  } else {
+    const btnCodigo = el("button", "secundario", "Gerar link");
+    btnCodigo.onclick = async () => {
+      btnCodigo.disabled = true;
+      try {
+        await admin("gerarCodigo", { pessoa: pessoa.pessoa });
+        clientesExpandidos.add(pessoa.pessoa);
+        telaAdmin();
+      } catch (e) { btnCodigo.disabled = false; alert(e.message); }
     };
-    botoesLink.append(btnRevogar);
+    conteudo.append(btnCodigo);
   }
-  conteudo.append(botoesLink);
 
   // 2) Empréstimos, cada um expansível separadamente.
   conteudo.append(el("h3", null, "Empréstimos"));
@@ -285,13 +288,8 @@ function clienteEl(pessoa) {
   return det;
 }
 function emprestimoAdminEl(emp) {
-  const det = el("details", "emprestimo-bloco");
-  const sum = el("summary", "emprestimo-resumo");
-  const alerta = alertaPlanejada(emp);
-  sum.append(el("span", null, "Empréstimo de " + dataBR(emp.data) + " · " + emp.status +
-    (alerta && alerta.nivel !== "normal" ? " · " + alerta.texto : "")));
-  sum.append(el("span", "valor", money(emp.valorAtual)));
-  det.append(sum);
+  const det = el("section", "emprestimo-bloco");
+  det.append(el("h4", null, "Detalhamento do empréstimo"));
   det.append(emprestimoEl(emp, true));
   if (emp.pagamentos && emp.pagamentos.length) det.append(pagamentosEl(emp));
   if (emp.status !== "Quitado") { det.append(formPagamento(emp)); det.append(formCongelar(emp)); }
@@ -365,8 +363,7 @@ function comprovantesEl(pessoaNome) {
       link.href = arq.url; link.target = "_blank"; link.rel = "noopener noreferrer";
       linha.append(link);
       linha.append(el("span", "muted", dataBR(arq.data) + " · " + Math.max(1, Math.round(arq.tamanho / 1024)) + " KB"));
-      item.append(linha);
-      const btn = el("button", "perigo pequeno", "Excluir comprovante");
+      const btn = iconeExcluir("Excluir comprovante " + arq.nome, null);
       btn.onclick = async () => {
         if (!confirm("Excluir o comprovante " + arq.nome + "? Ele vai para a lixeira do Drive.")) return;
         btn.disabled = true;
@@ -375,17 +372,11 @@ function comprovantesEl(pessoaNome) {
           renderizar(atualizado);
         } catch (e) { btn.disabled = false; alert(e.message); }
       };
-      item.append(btn);
+      linha.append(btn);
+      item.append(linha);
       lista.append(item);
     }
     pastaBox.replaceChildren();
-    if (r && r.pastaUrl) {
-      const linkPasta = el("a", "pasta-comprovantes", "Abrir pasta de comprovantes no Drive");
-      linkPasta.href = r.pastaUrl;
-      linkPasta.target = "_blank";
-      linkPasta.rel = "noopener noreferrer";
-      pastaBox.append(linkPasta);
-    }
   }
   async function carregar() {
     try {
