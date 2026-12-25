@@ -101,3 +101,13 @@ details.cliente-a{background:#dcfce7;border:2px solid #22c55e}
 details.cliente-b{background:#dbeafe;border:2px solid #3b82f6}
 details.cliente-a .cliente-conteudo{border-top-color:#22c55e}
 details.cliente-b .cliente-conteudo{border-top-color:#3b82f6}
+.emprestimo-resumo{list-style:none;cursor:pointer}
+.emprestimo-resumo::-webkit-details-marker{display:none}
+.emprestimo-resumo::after{content:"›";font-size:1.6rem;line-height:1;color:#5b6b7a;margin-left:auto;transition:transform .15s}
+details.emprestimo-bloco[open]>.emprestimo-resumo::after{transform:rotate(90deg)}
+details.cliente-a button:not(.icone-excluir):not(.btn-fechar){background:#16a34a;color:#fff}
+details.cliente-a button.secundario{background:#bbf7d0;color:#14532d}
+details.cliente-b button:not(.icone-excluir):not(.btn-fechar){background:#2563eb;color:#fff}
+details.cliente-b button.secundario{background:#bfdbfe;color:#1e3a8a}
+details.cliente-a .btn-link-cliente{background:#16a34a;color:#fff}
+details.cliente-b .btn-link-cliente{background:#2563eb;color:#fff}

@@ -390,7 +390,6 @@ function clienteEl(pessoa, indice) {
   }
 
   // 2) Empréstimos, cada um expansível separadamente.
-  conteudo.append(el("h3", null, "Empréstimos"));
   const emprestimosOrdenados = pessoa.emprestimos.slice()
     .sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : 0);
   for (const emp of emprestimosOrdenados) conteudo.append(emprestimoAdminEl(emp));
