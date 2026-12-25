@@ -80,3 +80,6 @@ details.cliente[open]>.cliente-resumo::after{transform:rotate(90deg)}
 .comprovante-imagem{display:block;width:100%;height:auto;border-radius:10px}
 .abrir-pdf,.baixar-comprovante{display:block;text-align:center;padding:12px;margin:10px 0;border-radius:10px;background:#14532d;color:#fff;text-decoration:none}
 .baixar-comprovante{background:#e8f0ea;color:#14532d}
+
+.linha-link-cliente{display:flex;gap:10px;align-items:center;margin:6px 0 14px}
+.linha-link-cliente .btn-link-cliente{flex:1;margin:0}

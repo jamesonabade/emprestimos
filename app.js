@@ -44,25 +44,20 @@ function linkDaPessoa(codigo) {
 }
 function caixaLink(pessoaNome, codigo) {
   const link = linkDaPessoa(codigo);
-  const caixa = el("div", "aviso");
-  caixa.append(el("div", null, "Relatório de " + pessoaNome + " (envie só para essa pessoa):"));
-  const campoLink = input("text", link, { readonly: "readonly" });
-  campoLink.onclick = () => campoLink.select();
-  caixa.append(campoLink);
-  const btnCopiar = el("button", "primario", "Copiar link");
-  btnCopiar.onclick = async () => {
+  const btn = el("button", "primario btn-link-cliente", "🔗 Link do cliente");
+  btn.type = "button";
+  btn.title = "Copiar link de " + pessoaNome;
+  btn.onclick = async () => {
     try { await navigator.clipboard.writeText(link); }
-    catch (_) { campoLink.select(); document.execCommand("copy"); }
-    btnCopiar.textContent = "Link copiado";
-    setTimeout(() => { btnCopiar.textContent = "Copiar link"; }, 2500);
+    catch (_) {
+      const campo = input("text", link, { readonly: "readonly" });
+      document.body.append(campo); campo.select();
+      document.execCommand("copy"); campo.remove();
+    }
+    btn.textContent = "✓ Link copiado";
+    setTimeout(() => { btn.textContent = "🔗 Link do cliente"; }, 2500);
   };
-  caixa.append(btnCopiar);
-  if (navigator.share) {
-    const btnCompartilhar = el("button", "secundario", "Compartilhar");
-    btnCompartilhar.onclick = () => navigator.share({ title: "Relatório do empréstimo", url: link }).catch(() => {});
-    caixa.append(btnCompartilhar);
-  }
-  return caixa;
+  return btn;
 }
 function iconeExcluir(titulo, aoClicar) {
   const btn = el("button", "icone-excluir", "🗑");
@@ -327,17 +322,10 @@ function clienteEl(pessoa) {
   const conteudo = el("div", "cliente-conteudo");
 
   // 1) Link do cliente, bem visível logo ao expandir.
-  conteudo.append(el("h3", null, "Link do cliente"));
   if (pessoa.codigo) {
-    conteudo.append(caixaLink(pessoa.pessoa, pessoa.codigo));
-  } else if (pessoa.linkRevogado) {
-    conteudo.append(el("p", "muted", "Link revogado. Gere um novo para compartilhar de novo."));
-  } else {
-    conteudo.append(el("p", "muted", "Ainda não há link acessível aqui. Gere um link e ele fica salvo nesta página."));
-  }
-  if (pessoa.codigo) {
-    const linhaExcluir = el("div", "linha-icone");
-    linhaExcluir.append(iconeExcluir("Excluir link de " + pessoa.pessoa, async () => {
+    const linhaLink = el("div", "linha-link-cliente");
+    linhaLink.append(caixaLink(pessoa.pessoa, pessoa.codigo));
+    linhaLink.append(iconeExcluir("Excluir link de " + pessoa.pessoa, async () => {
       if (!confirm("Excluir o link de " + pessoa.pessoa + "? Ele para de funcionar na hora.")) return;
       try {
         await admin("revogarCodigo", { pessoa: pessoa.pessoa });
@@ -345,7 +333,7 @@ function clienteEl(pessoa) {
         telaAdmin();
       } catch (e) { alert(e.message); }
     }));
-    conteudo.append(linhaExcluir);
+    conteudo.append(linhaLink);
   } else {
     const btnCodigo = el("button", "secundario", "Gerar link");
     btnCodigo.onclick = async () => {
