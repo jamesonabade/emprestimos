@@ -222,30 +222,6 @@ function abrirComprovante(arq, btn, corpo) {
     .catch(e => alert("Não foi possível abrir o comprovante. " + e.message))
     .finally(() => { btn.disabled = false; });
 }
-function comprovantesAmigoEl(comprovantes) {
-  const card = el("section", "card");
-  card.append(el("h2", null, "Comprovantes"));
-  const lista = comprovantes || [];
-  if (!lista.length) {
-    card.append(el("p", "muted", "Nenhum comprovante salvo ainda."));
-    return card;
-  }
-  for (const arq of lista) {
-    const icone = arq.mimeType === "application/pdf" ? "🧾" : "🖼";
-    const btn = el("button", "comprovante-amigo");
-    btn.type = "button";
-    btn.append(el("span", "comprovante-icone", icone));
-    const textos = el("span", "comprovante-textos");
-    textos.append(el("span", "comprovante-nome", arq.nome));
-    textos.append(el("span", "muted", dataBR(arq.data) + " · " +
-      Math.max(1, Math.round(arq.tamanho / 1024)) + " KB"));
-    btn.append(textos);
-    btn.onclick = () => abrirComprovanteAmigo(arq, btn);
-    card.append(btn);
-  }
-  return card;
-}
-
 /* ---------------- relatório do amigo (link fixo) ---------------- */
 async function telaAmigo() {
   btnNovo.classList.add("oculto");
@@ -260,13 +236,18 @@ async function telaAmigo() {
     topo.append(el("p", "muted", "Atualizado em " + dataBR(data.atualizadoEm) +
       ". Guarde este link: ele sempre mostra os valores de hoje."));
     frag.append(topo);
-    for (const emp of data.emprestimos) {
-      const card = el("section", "card");
-      card.append(emprestimoEl(emp, false, (ev, btn) => abrirComprovanteAmigo({ id: ev.comprovanteId }, btn)));
-      frag.append(card);
+    const emprestimosOrdenados = data.emprestimos.slice()
+      .sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : 0);
+    for (const emp of emprestimosOrdenados) {
+      const det = el("details", "card emprestimo-bloco");
+      const sum = el("summary", "emprestimo-resumo");
+      sum.append(el("span", null, dataBR(emp.data) + " · emprestado " + money(emp.principalInicial)));
+      det.append(sum);
+      det.append(emprestimoEl(emp, false,
+        (ev, btn) => abrirComprovanteAmigo({ id: ev.comprovanteId }, btn)));
+      frag.append(det);
     }
     if (!data.emprestimos.length) frag.append(el("section", "card", "Nenhum empréstimo em aberto."));
-    frag.append(comprovantesAmigoEl(data.comprovantes));
     app.replaceChildren(frag);
   } catch (e) { erro(e.message); }
 }
@@ -413,26 +394,11 @@ function clienteEl(pessoa) {
     .sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : 0);
   for (const emp of emprestimosOrdenados) conteudo.append(emprestimoAdminEl(emp));
 
-  // 3) Comprovantes, carregando sozinhos ao expandir o cliente.
-  const comprovantes = comprovantesEl(pessoa.pessoa);
-  conteudo.append(comprovantes.secao);
   det.append(conteudo);
-
-  let comprovantesCarregados = false;
-  function carregarComprovantesUmaVez() {
-    if (comprovantesCarregados) return;
-    comprovantesCarregados = true;
-    comprovantes.carregar();
-  }
   det.addEventListener("toggle", () => {
-    if (det.open) {
-      clientesExpandidos.add(pessoa.pessoa);
-      carregarComprovantesUmaVez();
-    } else {
-      clientesExpandidos.delete(pessoa.pessoa);
-    }
+    if (det.open) clientesExpandidos.add(pessoa.pessoa);
+    else clientesExpandidos.delete(pessoa.pessoa);
   });
-  if (det.open) carregarComprovantesUmaVez();
   return det;
 }
 function criarJanela(titulo) {
@@ -539,12 +505,22 @@ function abrirModalEditarEmprestimo(emp) {
     btnVer.setAttribute("aria-label", "Ver comprovante");
     btnVer.onclick = () => abrirComprovanteAdmin(emp.pessoa, emp.comprovanteInicialId, btnVer);
     linha.append(btnVer);
+    linha.append(iconeExcluir("Excluir comprovante", async () => {
+      if (!confirm("Excluir o comprovante? Ele vai para a lixeira do Drive.")) return;
+      try {
+        await admin("excluirComprovante", { pessoa: emp.pessoa, fileId: emp.comprovanteInicialId });
+        clientesExpandidos.add(emp.pessoa);
+        janela.fechar();
+        telaAdmin();
+      } catch (e) { alert(e.message); }
+    }));
     janela.modal.append(linha);
+  } else {
+    janela.modal.append(campo("Comprovante", arquivo));
   }
-  janela.modal.append(campo(emp.comprovanteInicialId ? "Trocar comprovante" : "Comprovante", arquivo));
   const btnSalvar = acoesJanela(janela, "Salvar alterações");
   btnSalvar.onclick = async () => {
-    const file = arquivo.files && arquivo.files[0];
+    const file = emp.comprovanteInicialId ? null : (arquivo.files && arquivo.files[0]);
     const problema = validarComprovante(file);
     if (problema) return alert(problema);
     btnSalvar.disabled = true;
@@ -580,51 +556,6 @@ function abrirModalEditarEmprestimo(emp) {
     telaAdmin();
   };
   nome.focus();
-}
-function comprovantesEl(pessoaNome) {
-  const secao = el("section");
-  secao.append(el("h3", null, "Comprovantes"));
-  const lista = el("div");
-  lista.append(el("p", "muted", "Carregando comprovantes..."));
-  secao.append(lista);
-  const pastaBox = el("div");
-  secao.append(pastaBox);
-
-  function renderizar(r) {
-    lista.replaceChildren();
-    const arquivos = (r && r.arquivos) || [];
-    if (!arquivos.length) lista.append(el("p", "muted", "Nenhum comprovante salvo ainda."));
-    for (const arq of arquivos) {
-      const item = el("div", "comprovante");
-      const linha = el("div", "linha");
-      const link = el("a", null, arq.nome);
-      link.href = arq.url; link.target = "_blank"; link.rel = "noopener noreferrer";
-      linha.append(link);
-      linha.append(el("span", "muted", dataBR(arq.data) + " · " + Math.max(1, Math.round(arq.tamanho / 1024)) + " KB"));
-      const btn = iconeExcluir("Excluir comprovante " + arq.nome, null);
-      btn.onclick = async () => {
-        if (!confirm("Excluir o comprovante " + arq.nome + "? Ele vai para a lixeira do Drive.")) return;
-        btn.disabled = true;
-        try {
-          const atualizado = await admin("excluirComprovante", { pessoa: pessoaNome, fileId: arq.id });
-          renderizar(atualizado);
-        } catch (e) { btn.disabled = false; alert(e.message); }
-      };
-      linha.append(btn);
-      item.append(linha);
-      lista.append(item);
-    }
-    pastaBox.replaceChildren();
-  }
-  async function carregar() {
-    try {
-      renderizar(await admin("listarComprovantes", { pessoa: pessoaNome }));
-    } catch (e) {
-      lista.replaceChildren(el("div", "erro", e.message));
-    }
-  }
-  secao.append(formComprovante(pessoaNome, renderizar));
-  return { secao, carregar };
 }
 function abrirModalNovoEmprestimo() {
   if (document.querySelector(".modal-fundo")) return;
@@ -774,7 +705,7 @@ function abrirModalPagamento(emp) {
         });
       } catch (e) {
         alert("Pagamento registrado, mas o comprovante NÃO foi anexado: " + e.message +
-          " Não registre o pagamento de novo; anexe o comprovante na seção Comprovantes do cliente.");
+          " Não registre o pagamento de novo só por isso.");
       }
     }
     clientesExpandidos.add(emp.pessoa);
@@ -806,33 +737,6 @@ function abrirModalCongelar(emp) {
     }
   };
   data.focus();
-}
-function formComprovante(pessoa, aoEnviar) {
-  const box = el("div", "anexar-comprovante");
-  const arquivo = input("file", null, { accept: "image/jpeg,image/png,image/webp,application/pdf" });
-  box.append(campo("Anexar comprovante (foto ou PDF)", arquivo));
-  const btn = el("button", "secundario", "Enviar comprovante para o Drive");
-  btn.onclick = async () => {
-    const file = arquivo.files && arquivo.files[0];
-    if (!file) return alert("Escolha um arquivo.");
-    const problema = validarComprovante(file);
-    if (problema) return alert(problema);
-    btn.disabled = true;
-    btn.textContent = "Enviando...";
-    try {
-      const base64 = await lerArquivoBase64(file);
-      const r = await admin("anexarComprovante", {
-        pessoa, fileName: file.name, mimeType: file.type, base64
-      });
-      arquivo.value = "";
-      alert("Comprovante salvo no Drive: " + r.nome);
-      if (aoEnviar) aoEnviar(r);
-    } catch (e) { alert(e.message); }
-    btn.disabled = false;
-    btn.textContent = "Enviar comprovante para o Drive";
-  };
-  box.append(btn);
-  return box;
 }
 function telaLoginAdmin(msg) {
   btnNovo.classList.add("oculto");
