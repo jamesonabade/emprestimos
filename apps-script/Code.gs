@@ -19,12 +19,14 @@ var CONFIG = {
 var SHEETS = {
   LOANS: '_sistema_emprestimos',
   PAYMENTS: '_sistema_pagamentos',
-  PEOPLE: '_sistema_pessoas'
+  PEOPLE: '_sistema_pessoas',
+  FREEZES: '_sistema_congelamentos'
 };
 var HEADERS = {
   LOANS: ['id', 'pessoa', 'data', 'principal', 'taxaMensal', 'criadoEm'],
   PAYMENTS: ['id', 'emprestimoId', 'data', 'valor', 'observacao', 'comprovanteUrl', 'criadoEm'],
-  PEOPLE: ['pessoa', 'codigoHash', 'codigoCriadoEm', 'revogado']
+  PEOPLE: ['pessoa', 'codigoHash', 'codigoCriadoEm', 'revogado'],
+  FREEZES: ['id', 'emprestimoId', 'inicio', 'fim', 'criadoEm']
 };
 
 /* ============================ entrada HTTP ============================ */
@@ -58,6 +60,8 @@ function doPost(e) {
       if (action === 'anexarComprovante') return json_({ ok: true, data: attachReceipt_(body) });
       if (action === 'gerarCodigo') return json_({ ok: true, data: rotateCode_(body) });
       if (action === 'revogarCodigo') return json_({ ok: true, data: revokeCode_(body) });
+      if (action === 'congelar') return json_({ ok: true, data: freezeLoan_(body) });
+      if (action === 'descongelar') return json_({ ok: true, data: unfreezeLoan_(body) });
       return json_({ ok: false, error: 'Ação inválida.' });
     } finally {
       lock.releaseLock();
@@ -122,6 +126,7 @@ function configurar() {
   ensureSheet_(ss, SHEETS.LOANS, HEADERS.LOANS);
   ensureSheet_(ss, SHEETS.PAYMENTS, HEADERS.PAYMENTS);
   ensureSheet_(ss, SHEETS.PEOPLE, HEADERS.PEOPLE);
+  ensureSheet_(ss, SHEETS.FREEZES, HEADERS.FREEZES);
 
   var loans = readRows_(SHEETS.LOANS);
   if (!loans.length) {
@@ -184,7 +189,9 @@ function ensureSheet_(ss, name, headers) {
   return sh;
 }
 function sheet_(name) {
-  var sh = spreadsheet_().getSheetByName(name);
+  var ss = spreadsheet_();
+  var sh = ss.getSheetByName(name);
+  if (!sh && name === SHEETS.FREEZES) sh = ensureSheet_(ss, SHEETS.FREEZES, HEADERS.FREEZES);
   if (!sh) throw new Error('Sistema ainda não configurado. Rode configurar().');
   return sh;
 }
@@ -251,10 +258,10 @@ function round2_(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
 /**
  * Juros simples. Meses completos contam o juro cheio do mês e o mês
  * atual conta proporcional aos dias já passados dentro dele.
- * Pagamento abate juros primeiro, depois o principal; juros seguintes
- * incidem sobre o principal restante.
+ * Períodos congelados não geram juros. Pagamento abate juros primeiro,
+ * depois o principal; juros seguintes incidem sobre o principal restante.
  */
-function computeLoan_(loan, payments, asOf) {
+function computeLoan_(loan, payments, asOf, freezes) {
   var start = parseDate_(loan.data);
   var rate = Number(loan.taxaMensal);
   var principal = round2_(Number(loan.principal));
@@ -267,49 +274,74 @@ function computeLoan_(loan, payments, asOf) {
     descricao: 'Empréstimo de ' + money_(principal) + ' a ' + pct_(rate) + ' ao mês',
     valor: principal, saldo: principal
   }];
+  var freezeList = (freezes || []).map(function (f) {
+    return { inicio: parseDate_(f.inicio), fim: f.fim ? parseDate_(f.fim) : null };
+  }).sort(function (a, b) { return a.inicio - b.inicio; });
+  function frozenOn(date) {
+    return freezeList.some(function (f) {
+      return date >= f.inicio && (!f.fim || date < f.fim);
+    });
+  }
 
   function accrueUntil(date) {
-    if (principal <= 0 || date <= lastAccrual) return;
-    // Fecha os meses completos até a data.
-    while (addMonths_(start, monthsAccrued + 1) <= date && principal > 0) {
+    while (principal > 0 && lastAccrual < date) {
       var periodStart = addMonths_(start, monthsAccrued);
       var periodEnd = addMonths_(start, monthsAccrued + 1);
-      var periodDays = Math.round((periodEnd - periodStart) / 86400000);
-      var days = Math.round((periodEnd - lastAccrual) / 86400000);
-      var interest = round2_(principal * rate * days / periodDays);
-      unpaidInterest = round2_(unpaidInterest + interest);
-      monthsAccrued++;
-      lastAccrual = periodEnd;
-      timeline.push({
-        data: fmtDate_(periodEnd), tipo: 'juros',
-        descricao: 'Juros do mês ' + monthsAccrued + ' (' + pct_(rate) + ' sobre ' + money_(principal) + ')',
-        valor: interest, saldo: round2_(principal + unpaidInterest)
+      var boundary = date < periodEnd ? date : periodEnd;
+      // Não atravessa início/fim de congelamento num segmento só.
+      freezeList.forEach(function (f) {
+        [f.inicio, f.fim].forEach(function (d) {
+          if (d && d > lastAccrual && d < boundary) boundary = d;
+        });
       });
-    }
-    // Mês atual: proporcional aos dias já passados.
-    if (date > lastAccrual && principal > 0) {
-      var pStart = addMonths_(start, monthsAccrued);
-      var pEnd = addMonths_(start, monthsAccrued + 1);
-      var pDays = Math.round((pEnd - pStart) / 86400000);
-      var elapsed = Math.round((date - lastAccrual) / 86400000);
-      var partial = round2_(principal * rate * elapsed / pDays);
-      unpaidInterest = round2_(unpaidInterest + partial);
-      timeline.push({
-        data: fmtDate_(date), tipo: 'juros',
-        descricao: 'Juros proporcionais de ' + elapsed + (elapsed === 1 ? ' dia' : ' dias') +
-          ' do mês atual (' + pct_(rate) + ' sobre ' + money_(principal) + ')',
-        valor: partial, saldo: round2_(principal + unpaidInterest)
-      });
-      lastAccrual = date;
+      var days = Math.round((boundary - lastAccrual) / 86400000);
+      if (days > 0 && !frozenOn(lastAccrual)) {
+        var periodDays = Math.round((periodEnd - periodStart) / 86400000);
+        var interest = round2_(principal * rate * days / periodDays);
+        unpaidInterest = round2_(unpaidInterest + interest);
+        if (boundary.getTime() === periodEnd.getTime()) {
+          timeline.push({
+            data: fmtDate_(periodEnd), tipo: 'juros',
+            descricao: 'Juros do mês ' + (monthsAccrued + 1) + ' (' + pct_(rate) + ' sobre ' + money_(principal) + ')',
+            valor: interest, saldo: round2_(principal + unpaidInterest)
+          });
+        } else if (boundary.getTime() === date.getTime()) {
+          timeline.push({
+            data: fmtDate_(date), tipo: 'juros',
+            descricao: 'Juros proporcionais de ' + days + (days === 1 ? ' dia' : ' dias') +
+              ' do mês atual (' + pct_(rate) + ' sobre ' + money_(principal) + ')',
+            valor: interest, saldo: round2_(principal + unpaidInterest)
+          });
+        }
+      }
+      lastAccrual = boundary;
+      if (boundary.getTime() === periodEnd.getTime()) monthsAccrued++;
     }
   }
 
-  var sorted = payments.slice().sort(function (a, b) {
-    return String(a.data) < String(b.data) ? -1 : 1;
+  var events = [];
+  payments.forEach(function (p) { events.push({ data: parseDate_(p.data), tipo: 'pagamento', p: p }); });
+  freezeList.forEach(function (f) {
+    events.push({ data: f.inicio, tipo: 'congelar' });
+    if (f.fim) events.push({ data: f.fim, tipo: 'descongelar' });
   });
-  sorted.forEach(function (p) {
-    var pDate = parseDate_(p.data);
-    accrueUntil(pDate);
+  events.sort(function (a, b) { return a.data - b.data; });
+  events.forEach(function (ev) {
+    if (ev.data > asOf) return;
+    accrueUntil(ev.data);
+    if (ev.tipo === 'congelar') {
+      timeline.push({ data: fmtDate_(ev.data), tipo: 'congelamento',
+        descricao: 'Juros congelados a partir desta data', valor: 0,
+        saldo: round2_(principal + unpaidInterest) });
+      return;
+    }
+    if (ev.tipo === 'descongelar') {
+      timeline.push({ data: fmtDate_(ev.data), tipo: 'descongelamento',
+        descricao: 'Juros voltaram a correr a partir desta data', valor: 0,
+        saldo: round2_(principal + unpaidInterest) });
+      return;
+    }
+    var p = ev.p;
     var amount = round2_(Number(p.valor));
     var balanceBefore = round2_(principal + unpaidInterest);
     var applied = Math.min(amount, balanceBefore);
@@ -318,7 +350,7 @@ function computeLoan_(loan, payments, asOf) {
     principal = round2_(principal - (applied - interestPaid));
     totalPaid = round2_(totalPaid + applied);
     timeline.push({
-      data: fmtDate_(pDate), tipo: principal <= 0 && unpaidInterest <= 0 ? 'quitacao' : 'pagamento',
+      data: fmtDate_(ev.data), tipo: principal <= 0 && unpaidInterest <= 0 ? 'quitacao' : 'pagamento',
       descricao: (principal <= 0 && unpaidInterest <= 0 ? 'Quitação de ' : 'Pagamento de ') + money_(applied) +
         (p.observacao ? ' — ' + String(p.observacao).slice(0, 120) : ''),
       valor: -applied, saldo: round2_(principal + unpaidInterest)
@@ -327,13 +359,14 @@ function computeLoan_(loan, payments, asOf) {
   accrueUntil(asOf);
 
   var balance = round2_(principal + unpaidInterest);
+  var congelado = balance > 0 && frozenOn(asOf);
   return {
     id: String(loan.id), pessoa: String(loan.pessoa), data: fmtDate_(start),
     principalInicial: round2_(Number(loan.principal)), taxaMensal: rate,
     mesesDecorridos: completeMonths_(start, asOf),
     principalRestante: principal, jurosEmAberto: unpaidInterest,
-    valorAtual: balance, totalPago: totalPaid,
-    status: balance <= 0 ? 'Quitado' : 'Em aberto',
+    valorAtual: balance, totalPago: totalPaid, congelado: congelado,
+    status: balance <= 0 ? 'Quitado' : (congelado ? 'Congelado' : 'Em aberto'),
     timeline: timeline
   };
 }
@@ -347,9 +380,11 @@ function pct_(rate) {
 function allLoansComputed_() {
   var asOf = parseDate_(fmtDate_(new Date()));
   var payments = readRows_(SHEETS.PAYMENTS);
+  var freezes = readRows_(SHEETS.FREEZES);
   return readRows_(SHEETS.LOANS).map(function (loan) {
     var own = payments.filter(function (p) { return String(p.emprestimoId) === String(loan.id); });
-    var computed = computeLoan_(loan, own, asOf);
+    var ownFreezes = freezes.filter(function (f) { return String(f.emprestimoId) === String(loan.id); });
+    var computed = computeLoan_(loan, own, asOf, ownFreezes);
     computed.pagamentos = own.map(function (p) {
       return { data: String(p.data), valor: Number(p.valor), observacao: String(p.observacao || '') };
     });
@@ -437,7 +472,10 @@ function createPayment_(body) {
   var payments = readRows_(SHEETS.PAYMENTS).filter(function (p) {
     return String(p.emprestimoId) === loanId;
   });
-  var balanceAtDate = computeLoan_(loan, payments, data).valorAtual;
+  var loanFreezes = readRows_(SHEETS.FREEZES).filter(function (f) {
+    return String(f.emprestimoId) === loanId;
+  });
+  var balanceAtDate = computeLoan_(loan, payments, data, loanFreezes).valorAtual;
   if (valor > balanceAtDate + 0.01) {
     throw new Error('Pagamento maior que o saldo na data (' + money_(balanceAtDate) + ').');
   }
@@ -485,4 +523,30 @@ function revokeCode_(body) {
   if (!person) throw new Error('Pessoa não encontrada.');
   upsertPerson_(pessoa, String(person.codigoHash || ''), true);
   return { pessoa: pessoa, revogado: true };
+}
+
+function freezeLoan_(body) {
+  var loanId = String(body.emprestimoId || '');
+  var loan = readRows_(SHEETS.LOANS).filter(function (l) { return String(l.id) === loanId; })[0];
+  if (!loan) throw new Error('Empréstimo não encontrado.');
+  var inicio = body.data ? parseDate_(body.data) : parseDate_(fmtDate_(new Date()));
+  if (inicio < parseDate_(loan.data)) throw new Error('Congelamento antes da data do empréstimo.');
+  var open = readRows_(SHEETS.FREEZES).filter(function (f) {
+    return String(f.emprestimoId) === loanId && !f.fim;
+  })[0];
+  if (open) throw new Error('Este empréstimo já está congelado.');
+  appendRow_(SHEETS.FREEZES, [Utilities.getUuid(), loanId, fmtDate_(inicio), '',
+    new Date().toISOString()]);
+  return adminData_();
+}
+function unfreezeLoan_(body) {
+  var loanId = String(body.emprestimoId || '');
+  var fim = body.data ? parseDate_(body.data) : parseDate_(fmtDate_(new Date()));
+  var open = readRows_(SHEETS.FREEZES).filter(function (f) {
+    return String(f.emprestimoId) === loanId && !f.fim;
+  })[0];
+  if (!open) throw new Error('Este empréstimo não está congelado.');
+  if (fim < parseDate_(open.inicio)) throw new Error('Data de descongelar antes do congelamento.');
+  sheet_(SHEETS.FREEZES).getRange(open._row, 4).setValue(fmtDate_(fim));
+  return adminData_();
 }

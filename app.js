@@ -142,7 +142,7 @@ async function telaAdmin() {
     card.append(head);
     for (const emp of pessoa.emprestimos) {
       card.append(emprestimoEl(emp));
-      if (emp.status !== "Quitado") card.append(formPagamento(emp));
+      if (emp.status !== "Quitado") { card.append(formPagamento(emp)); card.append(formCongelar(emp)); }
     }
     card.append(formComprovante(pessoa.pessoa));
     const btnCodigo = el("button", "secundario", "Gerar link do relatório de " + pessoa.pessoa);
@@ -236,6 +236,25 @@ function formPagamento(emp) {
       await admin("registrarPagamento", {
         emprestimoId: emp.id, data: data.value, valor: Number(valor.value), observacao: obs.value
       });
+      telaAdmin();
+    } catch (e) { alert(e.message); }
+  };
+  det.append(btn);
+  return det;
+}
+function formCongelar(emp) {
+  const det = el("details");
+  const congelado = emp.status === "Congelado";
+  det.append(el("summary", null, congelado ? "Descongelar juros" : "Congelar juros"));
+  const data = input("date", new Date().toISOString().slice(0, 10));
+  det.append(campo(congelado ? "Juros voltam a correr a partir de" : "Congelar a partir de", data));
+  det.append(el("p", "muted", congelado
+    ? "Enquanto congelado, o valor não aumenta."
+    : "A partir dessa data os juros param de correr, até você descongelar."));
+  const btn = el("button", null, congelado ? "Descongelar" : "Congelar juros");
+  btn.onclick = async () => {
+    try {
+      await admin(congelado ? "descongelar" : "congelar", { emprestimoId: emp.id, data: data.value });
       telaAdmin();
     } catch (e) { alert(e.message); }
   };

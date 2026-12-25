@@ -77,5 +77,13 @@ const taxa3 = computeLoan_(
 );
 confere("Taxa 3% valor atual", taxa3.valorAtual, 1090);
 
+// Congelado desde 01/12: 2 meses cheios + 3/30 dias = R$ 126 de juros.
+const congelado = computeLoan_(
+  { id: "2", pessoa: "Fabrício", data: "2026-09-28", principal: 1200, taxaMensal: 0.05 },
+  [], hoje, [{ inicio: "2026-12-01", fim: "" }]
+);
+confere("Congelado valor atual", congelado.valorAtual, 1326);
+confere("Congelado status", congelado.status, "Congelado");
+
 console.log(falhas ? `\n${falhas} teste(s) falharam` : "\nTodos os testes passaram");
 process.exit(falhas ? 1 : 0);
