@@ -274,7 +274,8 @@ function upsertPerson_(nome, codigoHash, revogado, codigo) {
 /* ============================ cálculo ============================ */
 
 function parseDate_(s) {
-  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (s instanceof Date) s = fmtDate_(s);
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '').slice(0, 10));
   if (!m) throw new Error('Data inválida. Use AAAA-MM-DD.');
   var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   if (d.getFullYear() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) {
@@ -492,6 +493,11 @@ function groupByPerson_(loans) {
 
 /* ============================ relatório do amigo ============================ */
 
+function linkExpirado_(person) {
+  var criado = person && person.codigoCriadoEm ? new Date(person.codigoCriadoEm) : null;
+  if (!criado || isNaN(criado.getTime())) return true;
+  return Date.now() - criado.getTime() > 24 * 60 * 60 * 1000;
+}
 function personByCode_(code) {
   if (!code || code.length < 32 || code.length > 128) return null;
   var hash = sha256Hex_(code);
@@ -501,6 +507,7 @@ function personByCode_(code) {
     if (people[i].codigoHash && timingSafeEqual_(String(people[i].codigoHash), hash)) person = people[i];
   }
   if (!person || String(person.revogado).toLowerCase() === 'sim') return null;
+  if (linkExpirado_(person)) return null;
   return person;
 }
 function reportForCode_(code) {
@@ -582,8 +589,10 @@ function adminData_() {
   people.forEach(function (p) {
     var person = findPerson_(p.pessoa);
     var revogado = person && String(person.revogado).toLowerCase() === 'sim';
-    p.codigo = (!revogado && person && person.codigo) ? String(person.codigo) : null;
+    var expirado = !!(person && person.codigo && linkExpirado_(person));
+    p.codigo = (!revogado && !expirado && person && person.codigo) ? String(person.codigo) : null;
     p.linkRevogado = !!revogado;
+    p.linkExpirado = expirado;
   });
   var total = people.reduce(function (s, p) { return round2_(s + p.totalAtual); }, 0);
   return { pessoas: people, totalGeral: total, atualizadoEm: fmtDate_(new Date()) };

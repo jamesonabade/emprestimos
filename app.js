@@ -389,7 +389,7 @@ function clienteEl(pessoa, indice) {
     }));
     conteudo.append(linhaLink);
   } else {
-    const btnCodigo = el("button", "secundario", "Gerar link");
+    const btnCodigo = el("button", "secundario", pessoa.linkExpirado ? "Link expirado · Gerar novo link" : "Gerar link");
     btnCodigo.onclick = async () => {
       btnCodigo.disabled = true;
       try {
