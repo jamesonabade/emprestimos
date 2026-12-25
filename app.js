@@ -350,18 +350,24 @@ function relatorioAdminEl(data) {
     .sort((a, b) => a.dataPlanejada < b.dataPlanejada ? -1 : 1)
     .slice(0, 3);
 
-  const det = el("details", "card relatorio");
-  const sum = el("summary", "cliente-resumo");
-  sum.append(el("strong", null, "📊 Relatório"));
-  sum.append(el("span", "valor", money(data.totalGeral)));
-  det.append(sum);
+  const det = el("section", "card relatorio-destaque");
+  det.append(el("h3", null, "📊 Relatório"));
+  const grade = el("div", "relatorio-grade");
+  for (const [rotulo, valor] of [
+    ["Já emprestei", money(totalEmprestado)],
+    ["Já recebi", money(totalRecebido)],
+    ["Lucro realizado", money(lucroRealizado)],
+    ["A receber", money(data.totalGeral)]
+  ]) {
+    const item = el("div", "relatorio-item");
+    item.append(el("div", "rotulo", rotulo));
+    item.append(el("div", "relatorio-valor", valor));
+    grade.append(item);
+  }
+  det.append(grade);
   const linhas = [
-    ["Total já emprestado", money(totalEmprestado)],
-    ["Total já recebido", money(totalRecebido)],
-    ["Lucro já realizado (juros recebidos)", money(lucroRealizado)],
     ["Principal ainda na rua", money(principalRestante)],
     ["Juros em aberto a receber", money(jurosAReceber)],
-    ["Total a receber hoje", money(data.totalGeral)],
     ["Clientes", String(data.pessoas.length)],
     ["Empréstimos em aberto", String(ativos.length)],
     ["Empréstimos quitados", String(quitados.length)],
