@@ -9,7 +9,12 @@ let apiUrl = (window.EMPRESTIMOS_CONFIG && window.EMPRESTIMOS_CONFIG.API_URL) ||
   localStorage.getItem("emprestimos_api_url") || "";
 let adminCode = sessionStorage.getItem("emprestimos_admin_code") || "";
 const btnNovo = document.getElementById("btnNovo");
-const clientesExpandidos = new Set();
+const clientesExpandidos = new Set(JSON.parse(localStorage.getItem("emprestimos_clientes_expandidos") || "[]"));
+const emprestimosExpandidos = new Set(JSON.parse(localStorage.getItem("emprestimos_emprestimos_expandidos") || "[]"));
+function salvarExpansoes() {
+  localStorage.setItem("emprestimos_clientes_expandidos", JSON.stringify([...clientesExpandidos]));
+  localStorage.setItem("emprestimos_emprestimos_expandidos", JSON.stringify([...emprestimosExpandidos]));
+}
 let pessoasConhecidas = [];
 
 function el(tag, cls, text) {
@@ -241,6 +246,12 @@ async function telaAmigo() {
       .sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : 0);
     for (const emp of emprestimosOrdenados) {
       const det = el("details", "card emprestimo-bloco");
+      if (emprestimosExpandidos.has(emp.id)) det.open = true;
+      det.addEventListener("toggle", () => {
+        if (det.open) emprestimosExpandidos.add(emp.id);
+        else emprestimosExpandidos.delete(emp.id);
+        salvarExpansoes();
+      });
       const sum = el("summary", "emprestimo-resumo");
       sum.append(el("span", null, dataBR(emp.data) + " · emprestado " + money(emp.principalInicial)));
       det.append(sum);
@@ -273,6 +284,7 @@ async function admin(action, extra) {
 }
 
 async function telaAdmin() {
+  salvarExpansoes();
   document.getElementById("titulo").textContent = "Empréstimos";
   document.getElementById("subtitulo").textContent = "";
   btnNovo.classList.add("oculto");
@@ -398,6 +410,7 @@ function clienteEl(pessoa, indice) {
   det.addEventListener("toggle", () => {
     if (det.open) clientesExpandidos.add(pessoa.pessoa);
     else clientesExpandidos.delete(pessoa.pessoa);
+    salvarExpansoes();
   });
   return det;
 }
@@ -441,6 +454,12 @@ function acoesJanela(janela, textoSalvar) {
 }
 function emprestimoAdminEl(emp) {
   const det = el("details", "emprestimo-bloco");
+  if (emprestimosExpandidos.has(emp.id)) det.open = true;
+  det.addEventListener("toggle", () => {
+    if (det.open) emprestimosExpandidos.add(emp.id);
+    else emprestimosExpandidos.delete(emp.id);
+    salvarExpansoes();
+  });
   const sum = el("summary", "emprestimo-resumo");
   sum.append(el("span", null, dataBR(emp.data) + " · emprestado " + money(emp.principalInicial)));
   det.append(sum);
