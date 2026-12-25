@@ -437,7 +437,9 @@ function clienteEl(pessoa) {
 
   // 2) Empréstimos, cada um expansível separadamente.
   conteudo.append(el("h3", null, "Empréstimos"));
-  for (const emp of pessoa.emprestimos) conteudo.append(emprestimoAdminEl(emp));
+  const emprestimosOrdenados = pessoa.emprestimos.slice()
+    .sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : 0);
+  for (const emp of emprestimosOrdenados) conteudo.append(emprestimoAdminEl(emp));
 
   // 3) Comprovantes, carregando sozinhos ao expandir o cliente.
   const comprovantes = comprovantesEl(pessoa.pessoa);
@@ -462,8 +464,11 @@ function clienteEl(pessoa) {
   return det;
 }
 function emprestimoAdminEl(emp) {
-  const det = el("section", "emprestimo-bloco");
-  det.append(el("h4", null, "Detalhamento do empréstimo"));
+  const det = el("details", "emprestimo-bloco");
+  const sum = el("summary", "emprestimo-resumo");
+  sum.append(el("span", null, dataBR(emp.data) + " · emprestado " + money(emp.principalInicial)));
+  sum.append(el("span", "valor", money(emp.valorAtual)));
+  det.append(sum);
   det.append(emprestimoEl(emp, false,
     (ev, btn) => abrirComprovanteAdmin(emp.pessoa, ev.comprovanteId, btn)));
   det.append(formComprovanteInicial(emp));
