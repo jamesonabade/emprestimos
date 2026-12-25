@@ -92,3 +92,9 @@ details.cliente[open]>.cliente-resumo::after{transform:rotate(90deg)}
 .relatorio-grade{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 .relatorio-item{background:#f0fdf4;border-radius:10px;padding:10px}
 .relatorio-valor{font-size:1.25rem;font-weight:700;color:#14532d}
+
+.acoes-emprestimo{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.acoes-emprestimo button{width:auto;flex:1 1 auto;margin:0;padding:10px 12px;font-size:.95rem}
+.linha-comprovante{display:flex;align-items:center;gap:10px;margin:8px 0}
+.icone-comprovante{width:auto;margin:0;padding:6px 10px;background:#e8f0ea;border-radius:8px;font-size:1.1rem;line-height:1}
+.comprovante-modal{max-width:640px}

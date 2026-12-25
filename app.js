@@ -209,7 +209,10 @@ function abrirComprovante(arq, btn, corpo) {
         URL.revokeObjectURL(url);
         document.removeEventListener("keydown", aoTeclar);
       }
-      function aoTeclar(e) { if (e.key === "Escape") fechar(); }
+      function aoTeclar(e) {
+        const fundos = document.querySelectorAll(".modal-fundo");
+        if (e.key === "Escape" && fundos[fundos.length - 1] === fundo) fechar();
+      }
       btnFechar.onclick = fechar;
       fundo.onclick = e => { if (e.target === fundo) fechar(); };
       document.addEventListener("keydown", aoTeclar);
@@ -432,6 +435,44 @@ function clienteEl(pessoa) {
   if (det.open) carregarComprovantesUmaVez();
   return det;
 }
+function criarJanela(titulo) {
+  if (document.querySelector(".modal-fundo")) return null;
+  const fundo = el("div", "modal-fundo");
+  const modal = el("section", "modal");
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.setAttribute("aria-label", titulo);
+  const cabecalho = el("div", "modal-cabecalho");
+  cabecalho.append(el("h2", null, titulo));
+  const btnFechar = el("button", "btn-fechar", "×");
+  btnFechar.type = "button";
+  btnFechar.setAttribute("aria-label", "Fechar");
+  cabecalho.append(btnFechar);
+  modal.append(cabecalho);
+  function fechar() {
+    fundo.remove();
+    document.removeEventListener("keydown", aoTeclar);
+  }
+  function aoTeclar(e) {
+    const fundos = document.querySelectorAll(".modal-fundo");
+    if (e.key === "Escape" && fundos[fundos.length - 1] === fundo) fechar();
+  }
+  btnFechar.onclick = fechar;
+  fundo.onclick = e => { if (e.target === fundo) fechar(); };
+  document.addEventListener("keydown", aoTeclar);
+  fundo.append(modal);
+  document.body.append(fundo);
+  return { modal, fechar };
+}
+function acoesJanela(janela, textoSalvar) {
+  const acoes = el("div", "modal-acoes");
+  const btnCancelar = el("button", "secundario", "Cancelar");
+  btnCancelar.onclick = janela.fechar;
+  const btnSalvar = el("button", null, textoSalvar);
+  acoes.append(btnCancelar, btnSalvar);
+  janela.modal.append(acoes);
+  return btnSalvar;
+}
 function emprestimoAdminEl(emp) {
   const det = el("details", "emprestimo-bloco");
   const sum = el("summary", "emprestimo-resumo");
@@ -439,10 +480,20 @@ function emprestimoAdminEl(emp) {
   det.append(sum);
   det.append(emprestimoEl(emp, false,
     (ev, btn) => abrirComprovanteAdmin(emp.pessoa, ev.comprovanteId, btn)));
-  det.append(formComprovanteInicial(emp));
   if (emp.pagamentos && emp.pagamentos.length) det.append(pagamentosEl(emp));
-  if (emp.status !== "Quitado") { det.append(formPagamento(emp)); det.append(formCongelar(emp)); }
-  det.append(formEditarEmprestimo(emp));
+  const botoes = el("div", "acoes-emprestimo");
+  if (emp.status !== "Quitado") {
+    const btnPagamento = el("button", null, "Registrar pagamento");
+    btnPagamento.onclick = () => abrirModalPagamento(emp);
+    const btnCongelar = el("button", "secundario",
+      emp.status === "Congelado" ? "Descongelar juros" : "Congelar juros");
+    btnCongelar.onclick = () => abrirModalCongelar(emp);
+    botoes.append(btnPagamento, btnCongelar);
+  }
+  const btnEditar = el("button", "secundario", "Editar");
+  btnEditar.onclick = () => abrirModalEditarEmprestimo(emp);
+  botoes.append(btnEditar);
+  det.append(botoes);
   return det;
 }
 function pagamentosEl(emp) {
@@ -452,45 +503,83 @@ function pagamentosEl(emp) {
     const linha = el("div", "linha");
     linha.append(el("span", null, dataBR(pag.data) + (pag.observacao ? " — " + pag.observacao : "")));
     linha.append(el("strong", null, money(pag.valor)));
-    box.append(linha);
     if (pag.id) {
-      const btn = el("button", "perigo pequeno", "Excluir este pagamento");
-      btn.onclick = async () => {
+      linha.append(iconeExcluir("Excluir pagamento de " + money(pag.valor), async () => {
         if (!confirm("Excluir o pagamento de " + money(pag.valor) + " de " + dataBR(pag.data) + "? O saldo volta a contar esse valor.")) return;
-        try { await admin("excluirPagamento", { pagamentoId: pag.id }); telaAdmin(); }
-        catch (e) { alert(e.message); }
-      };
-      box.append(btn);
+        try {
+          await admin("excluirPagamento", { pagamentoId: pag.id });
+          clientesExpandidos.add(emp.pessoa);
+          telaAdmin();
+        } catch (e) { alert(e.message); }
+      }));
     }
+    box.append(linha);
   }
   return box;
 }
-function formEditarEmprestimo(emp) {
-  const det = el("details");
-  det.append(el("summary", null, "Editar empréstimo"));
+function abrirModalEditarEmprestimo(emp) {
+  const janela = criarJanela("Editar empréstimo");
+  if (!janela) return;
   const nome = input("text", emp.pessoa, { autocomplete: "off" });
   const data = input("date", emp.data);
   const valor = input("number", String(emp.principalInicial), { min: "0.01", step: "0.01", inputmode: "decimal" });
   const taxa = input("number", String(Math.round(emp.taxaMensal * 10000) / 100), { min: "0", max: "20", step: "0.1", inputmode: "decimal" });
   const planejada = input("date", emp.dataPlanejada || "");
   const obs = input("text", emp.observacao || "", { placeholder: "Observação (opcional)", maxlength: 200 });
-  det.append(campo("Pessoa", nome), campo("Data do empréstimo", data),
+  const arquivo = input("file", null, { accept: "image/jpeg,image/png,image/webp,application/pdf" });
+  janela.modal.append(campo("Pessoa", nome), campo("Data do empréstimo", data),
     campo("Valor emprestado (R$)", valor), campo("Taxa ao mês (%)", taxa),
     campo("Data planejada para pagamento (opcional)", planejada), campo("Observação", obs));
-  det.append(el("p", "muted", "A data planejada gera só um alerta visual nesta página."));
-  const btn = el("button", null, "Salvar alterações");
-  btn.onclick = async () => {
+  if (emp.comprovanteInicialId) {
+    const linha = el("div", "linha-comprovante");
+    linha.append(el("span", null, "Comprovante"));
+    const btnVer = el("button", "icone-comprovante", "🧾");
+    btnVer.type = "button";
+    btnVer.title = "Ver comprovante";
+    btnVer.setAttribute("aria-label", "Ver comprovante");
+    btnVer.onclick = () => abrirComprovanteAdmin(emp.pessoa, emp.comprovanteInicialId, btnVer);
+    linha.append(btnVer);
+    janela.modal.append(linha);
+  }
+  janela.modal.append(campo(emp.comprovanteInicialId ? "Trocar comprovante" : "Comprovante", arquivo));
+  const btnSalvar = acoesJanela(janela, "Salvar alterações");
+  btnSalvar.onclick = async () => {
+    const file = arquivo.files && arquivo.files[0];
+    const problema = validarComprovante(file);
+    if (problema) return alert(problema);
+    btnSalvar.disabled = true;
+    btnSalvar.textContent = "Salvando...";
+    let base64 = "";
     try {
+      if (file) base64 = await lerArquivoBase64(file);
       await admin("editarEmprestimo", {
         id: emp.id, pessoa: nome.value, data: data.value,
         principal: Number(valor.value), taxaMensal: Number(taxa.value) / 100,
         dataPlanejada: planejada.value || "", observacao: obs.value
       });
-      telaAdmin();
-    } catch (e) { alert(e.message); }
+    } catch (e) {
+      btnSalvar.disabled = false;
+      btnSalvar.textContent = "Salvar alterações";
+      return alert(e.message);
+    }
+    if (file) {
+      btnSalvar.textContent = "Enviando comprovante...";
+      try {
+        await admin("anexarComprovante", {
+          pessoa: nome.value.trim().replace(/\s+/g, " "),
+          emprestimoId: emp.id, tipo: "inicial",
+          fileName: file.name, mimeType: file.type, base64
+        });
+      } catch (e) {
+        alert("Edição salva, mas o comprovante NÃO foi anexado: " + e.message +
+          " Não edite de novo só por isso; anexe em Editar, no campo Comprovante.");
+      }
+    }
+    clientesExpandidos.add(nome.value.trim().replace(/\s+/g, " "));
+    janela.fechar();
+    telaAdmin();
   };
-  det.append(btn);
-  return det;
+  nome.focus();
 }
 function comprovantesEl(pessoaNome) {
   const secao = el("section");
@@ -569,7 +658,7 @@ function abrirModalNovoEmprestimo() {
   modal.append(campo("Pessoa (nova ou já cadastrada)", nome), campo("Data", data),
     campo("Valor emprestado (R$)", valor), campo("Taxa ao mês (%)", taxa),
     campo("Data planejada para pagamento (opcional)", planejada), campo("Observação", obs),
-    campo("Comprovante inicial (opcional, foto ou PDF)", arquivoInicial));
+    campo("Comprovante (opcional, foto ou PDF)", arquivoInicial));
   modal.append(el("p", "muted", "A data planejada gera só um alerta visual nesta página."));
 
   const acoes = el("div", "modal-acoes");
@@ -592,7 +681,10 @@ function abrirModalNovoEmprestimo() {
     fundo.remove();
     document.removeEventListener("keydown", aoTeclar);
   }
-  function aoTeclar(e) { if (e.key === "Escape") fechar(); }
+  function aoTeclar(e) {
+    const fundos = document.querySelectorAll(".modal-fundo");
+    if (e.key === "Escape" && fundos[fundos.length - 1] === fundo) fechar();
+  }
   btnFechar.onclick = fechar;
   btnCancelar.onclick = fechar;
   fundo.onclick = e => { if (e.target === fundo) fechar(); };
@@ -620,7 +712,7 @@ function abrirModalNovoEmprestimo() {
       return alert(e.message);
     }
     if (fileInicial) {
-      btnSalvar.textContent = "Enviando comprovante inicial...";
+      btnSalvar.textContent = "Enviando comprovante...";
       try {
         await admin("anexarComprovante", {
           pessoa: nome.value.trim().replace(/\s+/g, " "),
@@ -628,8 +720,8 @@ function abrirModalNovoEmprestimo() {
           fileName: fileInicial.name, mimeType: fileInicial.type, base64: base64Inicial
         });
       } catch (e) {
-        alert("Empréstimo salvo, mas o comprovante inicial NÃO foi anexado: " + e.message +
-          " Não cadastre o empréstimo de novo; anexe pelo detalhamento do empréstimo, em Comprovante inicial.");
+        alert("Empréstimo salvo, mas o comprovante NÃO foi anexado: " + e.message +
+          " Não cadastre o empréstimo de novo; anexe em Editar, no campo Comprovante.");
       }
     }
     clientesExpandidos.add(nome.value.trim().replace(/\s+/g, " "));
@@ -640,65 +732,24 @@ function abrirModalNovoEmprestimo() {
   document.body.append(fundo);
   nome.focus();
 }
-function formComprovanteInicial(emp) {
-  const det = el("details");
-  const tem = !!emp.comprovanteInicialId;
-  det.append(el("summary", null, tem ? "Comprovante inicial 🧾" : "Anexar comprovante inicial"));
-  if (tem) {
-    const linha = el("div", "linha-link-cliente");
-    const btnVer = el("button", "secundario btn-link-cliente", "🧾 Ver comprovante inicial");
-    btnVer.type = "button";
-    btnVer.onclick = () => abrirComprovanteAdmin(emp.pessoa, emp.comprovanteInicialId, btnVer);
-    linha.append(btnVer);
-    det.append(linha);
-    det.append(el("p", "muted",
-      "Para substituir, anexe um novo abaixo. O antigo continua na seção Comprovantes, onde dá para excluir com 🗑."));
-  }
-  const arquivo = input("file", null, { accept: "image/jpeg,image/png,image/webp,application/pdf" });
-  det.append(campo(tem ? "Novo comprovante inicial (foto ou PDF)" : "Comprovante inicial (foto ou PDF)", arquivo));
-  const btn = el("button", "secundario", tem ? "Substituir comprovante inicial" : "Anexar comprovante inicial");
-  btn.onclick = async () => {
-    const file = arquivo.files && arquivo.files[0];
-    if (!file) return alert("Escolha um arquivo.");
-    const problema = validarComprovante(file);
-    if (problema) return alert(problema);
-    btn.disabled = true;
-    btn.textContent = "Enviando...";
-    try {
-      const base64 = await lerArquivoBase64(file);
-      await admin("anexarComprovante", {
-        pessoa: emp.pessoa, emprestimoId: emp.id, tipo: "inicial",
-        fileName: file.name, mimeType: file.type, base64
-      });
-      clientesExpandidos.add(emp.pessoa);
-      telaAdmin();
-    } catch (e) {
-      btn.disabled = false;
-      btn.textContent = tem ? "Substituir comprovante inicial" : "Anexar comprovante inicial";
-      alert(e.message);
-    }
-  };
-  det.append(btn);
-  return det;
-}
-function formPagamento(emp) {
-  const det = el("details");
-  det.append(el("summary", null, "Registrar pagamento"));
+function abrirModalPagamento(emp) {
+  const janela = criarJanela("Registrar pagamento");
+  if (!janela) return;
   const data = input("date", new Date().toISOString().slice(0, 10));
   const valor = input("number", "", { min: "0.01", step: "0.01", inputmode: "decimal", placeholder: "Valor pago" });
   const obs = input("text", "", { placeholder: "Observação (opcional)", maxlength: 200 });
   const arquivo = input("file", null, { accept: "image/jpeg,image/png,image/webp,application/pdf" });
-  det.append(campo("Data do pagamento", data), campo("Valor pago (R$)", valor), campo("Observação", obs),
-    campo("Comprovante do pagamento (opcional, foto ou PDF)", arquivo));
-  const btn = el("button", null, "Registrar pagamento");
-  btn.onclick = async () => {
+  janela.modal.append(campo("Data do pagamento", data), campo("Valor pago (R$)", valor),
+    campo("Observação", obs), campo("Comprovante (opcional, foto ou PDF)", arquivo));
+  const btnSalvar = acoesJanela(janela, "Registrar pagamento");
+  btnSalvar.onclick = async () => {
     const file = arquivo.files && arquivo.files[0];
     // Valida e lê o arquivo ANTES de registrar: se o comprovante estiver
     // inválido, nada é gravado e não sobra pagamento sem comprovante.
     const problema = validarComprovante(file);
     if (problema) return alert(problema);
-    btn.disabled = true;
-    btn.textContent = "Registrando...";
+    btnSalvar.disabled = true;
+    btnSalvar.textContent = "Registrando...";
     let base64 = "";
     let pagamento = null;
     try {
@@ -707,12 +758,12 @@ function formPagamento(emp) {
         emprestimoId: emp.id, data: data.value, valor: Number(valor.value), observacao: obs.value
       });
     } catch (e) {
-      btn.disabled = false;
-      btn.textContent = "Registrar pagamento";
+      btnSalvar.disabled = false;
+      btnSalvar.textContent = "Registrar pagamento";
       return alert(e.message);
     }
     if (file) {
-      btn.textContent = "Enviando comprovante...";
+      btnSalvar.textContent = "Enviando comprovante...";
       try {
         const valorNome = Number(valor.value).toFixed(2).replace(".", "-");
         await admin("anexarComprovante", {
@@ -727,29 +778,34 @@ function formPagamento(emp) {
       }
     }
     clientesExpandidos.add(emp.pessoa);
+    janela.fechar();
     telaAdmin();
   };
-  det.append(btn);
-  return det;
+  valor.focus();
 }
-function formCongelar(emp) {
-  const det = el("details");
+function abrirModalCongelar(emp) {
   const congelado = emp.status === "Congelado";
-  det.append(el("summary", null, congelado ? "Descongelar juros" : "Congelar juros"));
+  const janela = criarJanela(congelado ? "Descongelar juros" : "Congelar juros");
+  if (!janela) return;
   const data = input("date", new Date().toISOString().slice(0, 10));
-  det.append(campo(congelado ? "Juros voltam a correr a partir de" : "Congelar a partir de", data));
-  det.append(el("p", "muted", congelado
+  janela.modal.append(campo(congelado ? "Juros voltam a correr a partir de" : "Congelar a partir de", data));
+  janela.modal.append(el("p", "muted", congelado
     ? "Enquanto congelado, o valor não aumenta."
     : "A partir dessa data os juros param de correr, até você descongelar."));
-  const btn = el("button", null, congelado ? "Descongelar" : "Congelar juros");
-  btn.onclick = async () => {
+  const btnSalvar = acoesJanela(janela, congelado ? "Descongelar" : "Congelar juros");
+  btnSalvar.onclick = async () => {
+    btnSalvar.disabled = true;
     try {
       await admin(congelado ? "descongelar" : "congelar", { emprestimoId: emp.id, data: data.value });
+      clientesExpandidos.add(emp.pessoa);
+      janela.fechar();
       telaAdmin();
-    } catch (e) { alert(e.message); }
+    } catch (e) {
+      btnSalvar.disabled = false;
+      alert(e.message);
+    }
   };
-  det.append(btn);
-  return det;
+  data.focus();
 }
 function formComprovante(pessoa, aoEnviar) {
   const box = el("div", "anexar-comprovante");
