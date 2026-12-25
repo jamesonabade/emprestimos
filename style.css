@@ -83,3 +83,6 @@ details.cliente[open]>.cliente-resumo::after{transform:rotate(90deg)}
 
 .linha-link-cliente{display:flex;gap:10px;align-items:center;margin:6px 0 14px}
 .linha-link-cliente .btn-link-cliente{flex:1;margin:0}
+
+.timeline-descricao{display:flex;align-items:center;gap:8px}
+.icone-comprovante{width:auto;margin:0;padding:2px 8px;background:#e8f0ea;border-radius:8px;font-size:1.05rem;line-height:1.3}

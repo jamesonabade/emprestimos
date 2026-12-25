@@ -68,6 +68,7 @@ function doPost(e) {
       if (action === 'editarEmprestimo') return json_({ ok: true, data: editLoan_(body) });
       if (action === 'excluirPagamento') return json_({ ok: true, data: deletePayment_(body) });
       if (action === 'listarComprovantes') return json_({ ok: true, data: listReceipts_(body) });
+      if (action === 'verComprovanteAdmin') return json_({ ok: true, data: viewReceiptAdmin_(body) });
       if (action === 'excluirComprovante') return json_({ ok: true, data: deleteReceipt_(body) });
       return json_({ ok: false, error: 'Ação inválida.' });
     } finally {
@@ -397,7 +398,8 @@ function computeLoan_(loan, payments, asOf, freezes) {
       data: fmtDate_(ev.data), tipo: principal <= 0 && unpaidInterest <= 0 ? 'quitacao' : 'pagamento',
       descricao: (principal <= 0 && unpaidInterest <= 0 ? 'Quitação de ' : 'Pagamento de ') + money_(applied) +
         (p.observacao ? ' — ' + String(p.observacao).slice(0, 120) : ''),
-      valor: -applied, saldo: round2_(principal + unpaidInterest)
+      valor: -applied, saldo: round2_(principal + unpaidInterest),
+      pagamentoId: p.id ? String(p.id) : null
     });
   });
   accrueUntil(asOf);
@@ -427,15 +429,56 @@ function allLoansComputed_() {
   var asOf = parseDate_(fmtDate_(new Date()));
   var payments = readRows_(SHEETS.PAYMENTS);
   var freezes = readRows_(SHEETS.FREEZES);
-  return readRows_(SHEETS.LOANS).map(function (loan) {
+  var loans = readRows_(SHEETS.LOANS);
+  // Lista os comprovantes uma vez por pessoa (não por empréstimo) e
+  // monta o índice de vínculos pelo marcador no nome do arquivo:
+  // emprestimo-<id>-inicial_... / emprestimo-<id>-pagamento-<pagId>_...
+  var indicePorPessoa = {};
+  loans.forEach(function (loan) {
+    var chave = String(loan.pessoa).trim().toLowerCase();
+    if (!indicePorPessoa[chave]) indicePorPessoa[chave] = receiptsIndex_(String(loan.pessoa));
+  });
+  return loans.map(function (loan) {
     var own = payments.filter(function (p) { return String(p.emprestimoId) === String(loan.id); });
     var ownFreezes = freezes.filter(function (f) { return String(f.emprestimoId) === String(loan.id); });
     var computed = computeLoan_(loan, own, asOf, ownFreezes);
     computed.pagamentos = own.map(function (p) {
       return { id: String(p.id), data: String(p.data), valor: Number(p.valor), observacao: String(p.observacao || '') };
     });
+    var indice = indicePorPessoa[String(loan.pessoa).trim().toLowerCase()] || {};
+    computed.comprovanteInicialId = indice['inicial:' + String(loan.id)] || null;
+    computed.timeline.forEach(function (ev) {
+      if (ev.tipo === 'emprestimo' && computed.comprovanteInicialId) {
+        ev.comprovanteId = computed.comprovanteInicialId;
+      }
+      if ((ev.tipo === 'pagamento' || ev.tipo === 'quitacao') && ev.pagamentoId) {
+        var cid = indice['pagamento:' + ev.pagamentoId];
+        if (cid) ev.comprovanteId = cid;
+      }
+    });
     return computed;
   });
+}
+function receiptsIndex_(pessoa) {
+  var folder = personFolder_(pessoa);
+  var indice = {};
+  if (!folder) return indice;
+  var arquivos = [];
+  var it = folder.getFiles();
+  while (it.hasNext()) {
+    var file = it.next();
+    if (!file.isTrashed()) arquivos.push(file);
+  }
+  // Mais novo primeiro: se substituir o comprovante, vale o último anexado.
+  arquivos.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
+  var re = /^emprestimo-([0-9a-fA-F-]{36})-(inicial|pagamento)(?:-([0-9a-fA-F-]{36}))?_/;
+  arquivos.forEach(function (file) {
+    var m = re.exec(file.getName());
+    if (!m) return;
+    var chave = m[2] === 'inicial' ? 'inicial:' + m[1] : (m[3] ? 'pagamento:' + m[3] : null);
+    if (chave && !indice[chave]) indice[chave] = file.getId();
+  });
+  return indice;
 }
 function groupByPerson_(loans) {
   var map = {};
@@ -591,7 +634,9 @@ function createLoan_(body) {
   });
   if (!findPerson_(f.pessoa)) upsertPerson_(f.pessoa, '', false, '');
   ensurePersonFolder_(f.pessoa);
-  return adminData_();
+  var data = adminData_();
+  data.emprestimoId = id;
+  return data;
 }
 function editLoan_(body) {
   var loanId = String(body.id || '');
@@ -634,9 +679,12 @@ function createPayment_(body) {
     throw new Error('Pagamento maior que o saldo na data (' + money_(balanceAtDate) + ').');
   }
   var obs = String(body.observacao || '').trim().slice(0, 200);
-  appendRow_(SHEETS.PAYMENTS, [Utilities.getUuid(), loanId, fmtDate_(data), valor, obs, '',
+  var pagamentoId = Utilities.getUuid();
+  appendRow_(SHEETS.PAYMENTS, [pagamentoId, loanId, fmtDate_(data), valor, obs, '',
     new Date().toISOString()]);
-  return adminData_();
+  var resultado = adminData_();
+  resultado.pagamentoId = pagamentoId;
+  return resultado;
 }
 
 function ensurePersonFolder_(pessoa) {
@@ -654,16 +702,74 @@ function attachReceipt_(body) {
   if (allowed.indexOf(mime) === -1) throw new Error('Envie foto (JPG/PNG/WebP) ou PDF.');
   var base64 = String(body.base64 || '');
   if (!base64 || base64.length > 11000000) throw new Error('Arquivo muito grande (máximo ~8 MB).');
+  // Vínculo opcional com empréstimo/pagamento, gravado como marcador no
+  // nome do arquivo para a linha do tempo achar o comprovante depois.
+  var emprestimoId = String(body.emprestimoId || '');
+  var pagamentoId = String(body.pagamentoId || '');
+  var tipo = String(body.tipo || '');
+  var uuid = /^[0-9a-fA-F-]{36}$/;
+  if (tipo && tipo !== 'inicial' && tipo !== 'pagamento') throw new Error('Tipo de comprovante inválido.');
+  if (emprestimoId && !uuid.test(emprestimoId)) throw new Error('Empréstimo inválido.');
+  if (pagamentoId && !uuid.test(pagamentoId)) throw new Error('Pagamento inválido.');
+  if (tipo && !emprestimoId) throw new Error('Comprovante vinculado exige o empréstimo.');
+  if (tipo === 'pagamento' && !pagamentoId) throw new Error('Comprovante de pagamento exige o pagamento.');
+  if (emprestimoId) {
+    var loan = readRows_(SHEETS.LOANS).filter(function (l) {
+      return String(l.id) === emprestimoId;
+    })[0];
+    if (!loan || String(loan.pessoa).trim().toLowerCase() !== pessoa.toLowerCase()) {
+      throw new Error('Empréstimo não encontrado para esta pessoa.');
+    }
+    if (pagamentoId) {
+      var payment = readRows_(SHEETS.PAYMENTS).filter(function (pay) {
+        return String(pay.id) === pagamentoId && String(pay.emprestimoId) === emprestimoId;
+      })[0];
+      if (!payment) throw new Error('Pagamento não encontrado neste empréstimo.');
+    }
+  }
   var folder = ensurePersonFolder_(pessoa);
   if (!folder) throw new Error('Pasta de comprovantes não configurada.');
   var stamp = Utilities.formatDate(new Date(), CONFIG.TIME_ZONE, 'yyyy-MM-dd_HHmmss');
-  var blob = Utilities.newBlob(Utilities.base64Decode(base64), mime, stamp + '_' + fileName);
+  var marcador = '';
+  if (emprestimoId && tipo === 'inicial') marcador = 'emprestimo-' + emprestimoId + '-inicial_';
+  if (emprestimoId && tipo === 'pagamento') {
+    marcador = 'emprestimo-' + emprestimoId + '-pagamento-' + pagamentoId + '_';
+  }
+  var blob = Utilities.newBlob(Utilities.base64Decode(base64), mime,
+    marcador + stamp + '_' + fileName);
   var file = folder.createFile(blob);
   // Arquivo continua privado: nenhum compartilhamento é criado aqui.
   var lista = listReceipts_({ pessoa: pessoa });
   lista.nome = file.getName();
   lista.pasta = pessoa;
+  lista.fileId = file.getId();
+  lista.emprestimoId = emprestimoId || null;
+  lista.tipo = tipo || null;
   return lista;
+}
+
+function viewReceiptAdmin_(body) {
+  var pessoa = cleanName_(body.pessoa);
+  var fileId = String(body.fileId || '');
+  if (!/^[\w-]{10,}$/.test(fileId)) throw new Error('Arquivo inválido.');
+  var folder = personFolder_(pessoa);
+  if (!folder) throw new Error('Pasta de comprovantes não encontrada.');
+  var file = DriveApp.getFileById(fileId);
+  if (file.isTrashed()) throw new Error('Comprovante excluído.');
+  var parents = file.getParents();
+  var dentro = false;
+  while (parents.hasNext()) {
+    if (parents.next().getId() === folder.getId()) dentro = true;
+  }
+  if (!dentro) throw new Error('Arquivo não está na pasta desta pessoa.');
+  var mime = file.getMimeType();
+  var allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  if (allowed.indexOf(mime) === -1) throw new Error('Este comprovante não pode ser exibido aqui.');
+  if (file.getSize() > 8 * 1024 * 1024) throw new Error('Comprovante muito grande para abrir aqui.');
+  return {
+    nome: file.getName(), mimeType: mime, tamanho: file.getSize(),
+    base64: Utilities.base64Encode(file.getBlob().getBytes())
+  };
 }
 
 function personFolder_(pessoa) {
