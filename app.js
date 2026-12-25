@@ -72,6 +72,28 @@ function iconeExcluir(titulo, aoClicar) {
   btn.onclick = aoClicar;
   return btn;
 }
+
+const MIMES_COMPROVANTE = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+function validarComprovante(file) {
+  if (!file) return "";
+  if (!MIMES_COMPROVANTE.includes(file.type)) return "Envie foto (JPG/PNG/WebP) ou PDF.";
+  if (file.size > 8 * 1024 * 1024) return "Arquivo muito grande (máximo 8 MB).";
+  return "";
+}
+function lerArquivoBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1]);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+function blobDeBase64(base64, mimeType) {
+  const binario = atob(base64);
+  const bytes = new Uint8Array(binario.length);
+  for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType });
+}
 function erro(msg) {
   btnNovo.classList.add("oculto");
   app.replaceChildren(el("div", "erro", msg));
@@ -134,6 +156,81 @@ function emprestimoEl(emp, timelineAberta) {
   return box;
 }
 
+
+function abrirComprovanteAmigo(arq, btn) {
+  btn.disabled = true;
+  chamar({ action: "verComprovante", codigo: codigoAmigo, fileId: arq.id })
+    .then(r => {
+      if (!MIMES_COMPROVANTE.includes(r.mimeType)) throw new Error("Tipo de arquivo não suportado.");
+      const url = URL.createObjectURL(blobDeBase64(r.base64, r.mimeType));
+      const fundo = el("div", "modal-fundo");
+      const modal = el("section", "modal comprovante-modal");
+      modal.setAttribute("role", "dialog");
+      modal.setAttribute("aria-modal", "true");
+      modal.setAttribute("aria-label", "Comprovante");
+      const cabecalho = el("div", "modal-cabecalho");
+      cabecalho.append(el("h2", null, r.nome));
+      const btnFechar = el("button", "btn-fechar", "×");
+      btnFechar.type = "button";
+      btnFechar.setAttribute("aria-label", "Fechar");
+      cabecalho.append(btnFechar);
+      modal.append(cabecalho);
+      if (r.mimeType === "application/pdf") {
+        const abrir = el("a", "abrir-pdf", "Abrir PDF");
+        abrir.href = url;
+        abrir.target = "_blank";
+        abrir.rel = "noopener noreferrer";
+        modal.append(abrir);
+      } else {
+        const img = document.createElement("img");
+        img.className = "comprovante-imagem";
+        img.src = url;
+        img.alt = r.nome;
+        modal.append(img);
+      }
+      const baixar = el("a", "baixar-comprovante", "Baixar comprovante");
+      baixar.href = url;
+      baixar.download = r.nome;
+      modal.append(baixar);
+      function fechar() {
+        fundo.remove();
+        URL.revokeObjectURL(url);
+        document.removeEventListener("keydown", aoTeclar);
+      }
+      function aoTeclar(e) { if (e.key === "Escape") fechar(); }
+      btnFechar.onclick = fechar;
+      fundo.onclick = e => { if (e.target === fundo) fechar(); };
+      document.addEventListener("keydown", aoTeclar);
+      fundo.append(modal);
+      document.body.append(fundo);
+    })
+    .catch(e => alert("Não foi possível abrir o comprovante. " + e.message))
+    .finally(() => { btn.disabled = false; });
+}
+function comprovantesAmigoEl(comprovantes) {
+  const card = el("section", "card");
+  card.append(el("h2", null, "Comprovantes"));
+  const lista = comprovantes || [];
+  if (!lista.length) {
+    card.append(el("p", "muted", "Nenhum comprovante salvo ainda."));
+    return card;
+  }
+  for (const arq of lista) {
+    const icone = arq.mimeType === "application/pdf" ? "🧾" : "🖼";
+    const btn = el("button", "comprovante-amigo");
+    btn.type = "button";
+    btn.append(el("span", "comprovante-icone", icone));
+    const textos = el("span", "comprovante-textos");
+    textos.append(el("span", "comprovante-nome", arq.nome));
+    textos.append(el("span", "muted", dataBR(arq.data) + " · " +
+      Math.max(1, Math.round(arq.tamanho / 1024)) + " KB"));
+    btn.append(textos);
+    btn.onclick = () => abrirComprovanteAmigo(arq, btn);
+    card.append(btn);
+  }
+  return card;
+}
+
 /* ---------------- relatório do amigo (link fixo) ---------------- */
 async function telaAmigo() {
   btnNovo.classList.add("oculto");
@@ -154,6 +251,7 @@ async function telaAmigo() {
       frag.append(card);
     }
     if (!data.emprestimos.length) frag.append(el("section", "card", "Nenhum empréstimo em aberto."));
+    frag.append(comprovantesAmigoEl(data.comprovantes));
     app.replaceChildren(frag);
   } catch (e) { erro(e.message); }
 }
@@ -476,15 +574,45 @@ function formPagamento(emp) {
   const data = input("date", new Date().toISOString().slice(0, 10));
   const valor = input("number", "", { min: "0.01", step: "0.01", inputmode: "decimal", placeholder: "Valor pago" });
   const obs = input("text", "", { placeholder: "Observação (opcional)", maxlength: 200 });
-  det.append(campo("Data do pagamento", data), campo("Valor pago (R$)", valor), campo("Observação", obs));
+  const arquivo = input("file", null, { accept: "image/jpeg,image/png,image/webp,application/pdf" });
+  det.append(campo("Data do pagamento", data), campo("Valor pago (R$)", valor), campo("Observação", obs),
+    campo("Comprovante do pagamento (opcional, foto ou PDF)", arquivo));
   const btn = el("button", null, "Registrar pagamento");
   btn.onclick = async () => {
+    const file = arquivo.files && arquivo.files[0];
+    // Valida e lê o arquivo ANTES de registrar: se o comprovante estiver
+    // inválido, nada é gravado e não sobra pagamento sem comprovante.
+    const problema = validarComprovante(file);
+    if (problema) return alert(problema);
+    btn.disabled = true;
+    btn.textContent = "Registrando...";
+    let base64 = "";
     try {
+      if (file) base64 = await lerArquivoBase64(file);
       await admin("registrarPagamento", {
         emprestimoId: emp.id, data: data.value, valor: Number(valor.value), observacao: obs.value
       });
-      telaAdmin();
-    } catch (e) { alert(e.message); }
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = "Registrar pagamento";
+      return alert(e.message);
+    }
+    if (file) {
+      btn.textContent = "Enviando comprovante...";
+      try {
+        const valorNome = Number(valor.value).toFixed(2).replace(".", "-");
+        await admin("anexarComprovante", {
+          pessoa: emp.pessoa,
+          fileName: "pagamento-" + data.value + "-RS" + valorNome + "-" + file.name,
+          mimeType: file.type, base64
+        });
+      } catch (e) {
+        alert("Pagamento registrado, mas o comprovante NÃO foi anexado: " + e.message +
+          " Não registre o pagamento de novo; anexe o comprovante na seção Comprovantes do cliente.");
+      }
+    }
+    clientesExpandidos.add(emp.pessoa);
+    telaAdmin();
   };
   det.append(btn);
   return det;
@@ -516,16 +644,12 @@ function formComprovante(pessoa, aoEnviar) {
   btn.onclick = async () => {
     const file = arquivo.files && arquivo.files[0];
     if (!file) return alert("Escolha um arquivo.");
-    if (file.size > 8 * 1024 * 1024) return alert("Arquivo muito grande (máximo 8 MB).");
+    const problema = validarComprovante(file);
+    if (problema) return alert(problema);
     btn.disabled = true;
     btn.textContent = "Enviando...";
     try {
-      const base64 = await new Promise((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result).split(",")[1]);
-        r.onerror = reject;
-        r.readAsDataURL(file);
-      });
+      const base64 = await lerArquivoBase64(file);
       const r = await admin("anexarComprovante", {
         pessoa, fileName: file.name, mimeType: file.type, base64
       });

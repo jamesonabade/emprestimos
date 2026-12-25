@@ -51,6 +51,7 @@ function doPost(e) {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var action = String(body.action || '');
     if (action === 'relatorio') return json_(reportForCode_(String(body.codigo || '')));
+    if (action === 'verComprovante') return json_(viewReceiptForCode_(String(body.codigo || ''), String(body.fileId || '')));
     // Tudo abaixo é escrita/leitura administrativa: exige código de admin.
     requireAdmin_(String(body.adminCode || ''));
     var lock = LockService.getScriptLock();
@@ -448,17 +449,22 @@ function groupByPerson_(loans) {
 
 /* ============================ relatório do amigo ============================ */
 
-function reportForCode_(code) {
-  // Resposta idêntica para código errado/revogado: não confirma quem existe.
-  var denied = { ok: false, error: 'Link inválido ou revogado. Peça um novo link ao Jameson.' };
-  if (!code || code.length < 32 || code.length > 128) return denied;
+function personByCode_(code) {
+  if (!code || code.length < 32 || code.length > 128) return null;
   var hash = sha256Hex_(code);
   var people = readRows_(SHEETS.PEOPLE);
   var person = null;
   for (var i = 0; i < people.length; i++) {
     if (people[i].codigoHash && timingSafeEqual_(String(people[i].codigoHash), hash)) person = people[i];
   }
-  if (!person || String(person.revogado).toLowerCase() === 'sim') return denied;
+  if (!person || String(person.revogado).toLowerCase() === 'sim') return null;
+  return person;
+}
+function reportForCode_(code) {
+  // Resposta idêntica para código errado/revogado: não confirma quem existe.
+  var denied = { ok: false, error: 'Link inválido ou revogado. Peça um novo link ao Jameson.' };
+  var person = personByCode_(code);
+  if (!person) return denied;
   var loans = allLoansComputed_().filter(function (l) {
     return l.pessoa.trim().toLowerCase() === String(person.pessoa).trim().toLowerCase();
   });
@@ -467,7 +473,61 @@ function reportForCode_(code) {
     ok: true,
     data: {
       pessoa: String(person.pessoa), totalAtual: total,
-      atualizadoEm: fmtDate_(new Date()), emprestimos: loans
+      atualizadoEm: fmtDate_(new Date()), emprestimos: loans,
+      // Só metadados: sem URL do Drive. O arquivo continua privado e
+      // só é entregue pela ação verComprovante, com o código do amigo.
+      comprovantes: receiptsMetadata_(String(person.pessoa))
+    }
+  };
+}
+function receiptsMetadata_(pessoa) {
+  var folder = personFolder_(pessoa);
+  var arquivos = [];
+  if (!folder) return arquivos;
+  var it = folder.getFiles();
+  while (it.hasNext()) {
+    var file = it.next();
+    if (file.isTrashed()) continue;
+    arquivos.push({
+      id: file.getId(), nome: file.getName(),
+      data: fmtDate_(file.getDateCreated()), tamanho: file.getSize(),
+      mimeType: file.getMimeType()
+    });
+  }
+  arquivos.sort(function (a, b) { return a.data < b.data ? 1 : -1; });
+  return arquivos;
+}
+function viewReceiptForCode_(code, fileId) {
+  // Mesma resposta genérica do relatório para código inválido/revogado
+  // ou arquivo fora da pasta da pessoa: não confirma o que existe.
+  var denied = { ok: false, error: 'Link inválido ou revogado. Peça um novo link ao Jameson.' };
+  var person = personByCode_(code);
+  if (!person) return denied;
+  if (!/^[\w-]{10,}$/.test(fileId)) return denied;
+  var folder = personFolder_(String(person.pessoa));
+  if (!folder) return denied;
+  var file;
+  try { file = DriveApp.getFileById(fileId); } catch (e) { return denied; }
+  if (file.isTrashed()) return denied;
+  var parents = file.getParents();
+  var dentro = false;
+  while (parents.hasNext()) {
+    if (parents.next().getId() === folder.getId()) dentro = true;
+  }
+  if (!dentro) return denied;
+  var mime = file.getMimeType();
+  var allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  if (allowed.indexOf(mime) === -1) {
+    return { ok: false, error: 'Este comprovante não pode ser exibido aqui. Fale com o Jameson.' };
+  }
+  if (file.getSize() > 8 * 1024 * 1024) {
+    return { ok: false, error: 'Comprovante muito grande para abrir aqui. Fale com o Jameson.' };
+  }
+  return {
+    ok: true,
+    data: {
+      nome: file.getName(), mimeType: mime, tamanho: file.getSize(),
+      base64: Utilities.base64Encode(file.getBlob().getBytes())
     }
   };
 }
@@ -624,7 +684,7 @@ function listReceipts_(body) {
       arquivos.push({
         id: file.getId(), nome: file.getName(),
         data: fmtDate_(file.getDateCreated()), tamanho: file.getSize(),
-        url: file.getUrl()
+        mimeType: file.getMimeType(), url: file.getUrl()
       });
     }
     arquivos.sort(function (a, b) { return a.data < b.data ? 1 : -1; });

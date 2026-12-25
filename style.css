@@ -71,3 +71,12 @@ details.cliente[open]>.cliente-resumo::after{transform:rotate(90deg)}
 .icone-excluir{width:auto;margin:0;padding:6px 10px;background:#fee2e2;color:#991b1b;border-radius:8px;font-size:1rem;line-height:1}
 .linha-icone{display:flex;justify-content:flex-end;margin-top:6px}
 .comprovante .linha{gap:10px}
+
+.comprovante-amigo{display:flex;align-items:center;gap:12px;text-align:left;background:#e8f0ea;color:#14532d}
+.comprovante-icone{font-size:1.6rem;line-height:1}
+.comprovante-textos{display:flex;flex-direction:column;gap:2px;min-width:0}
+.comprovante-nome{word-break:break-all}
+.comprovante-modal h2{font-size:1rem;word-break:break-all}
+.comprovante-imagem{display:block;width:100%;height:auto;border-radius:10px}
+.abrir-pdf,.baixar-comprovante{display:block;text-align:center;padding:12px;margin:10px 0;border-radius:10px;background:#14532d;color:#fff;text-decoration:none}
+.baixar-comprovante{background:#e8f0ea;color:#14532d}
