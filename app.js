@@ -197,6 +197,7 @@ function emprestimoEl(emp, timelineAberta, abrirComprovante, ehCliente) {
     ["Empréstimo de", dataBR(emp.data)],
     ["Valor inicial", money(emp.principalInicial)],
     ["Taxa", pct(emp.taxaMensal) + " ao mês"],
+    ["Juros por mês", money(emp.principalRestante * emp.taxaMensal)],
     ["Meses decorridos", String(emp.mesesDecorridos)],
     ["Principal restante", money(emp.principalRestante)],
     ...(ehCliente ? [] : [["Juros em aberto", money(emp.jurosEmAberto)]]),
