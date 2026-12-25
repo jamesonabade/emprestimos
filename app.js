@@ -203,7 +203,7 @@ function emprestimoEl(emp, timelineAberta, abrirComprovante, ehCliente) {
     ...(ehCliente ? [] : [["Juros em aberto", money(emp.jurosEmAberto)]]),
     ["Já pago", money(emp.totalPago)],
     ["Situação", emp.status],
-    ["Valor atual", money(emp.valorAtual)]
+    ...(ehCliente ? [] : [["Valor atual", money(emp.valorAtual)]])
   ];
   for (const [k, v] of linhas) {
     const l = el("div", "linha");
