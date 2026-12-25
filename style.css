@@ -113,3 +113,6 @@ details.cliente-a .btn-link-cliente{background:#16a34a;color:#fff}
 details.cliente-b .btn-link-cliente{background:#2563eb;color:#fff}
 
 .btn-excluir-emprestimo{margin-top:16px}
+
+.aviso-atualizacao{font-size:.85rem;color:#5b6b7a;padding:0 4px 10px}
+.aviso-desatualizado{color:#991b1b;font-weight:600}

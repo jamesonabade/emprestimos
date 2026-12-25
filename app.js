@@ -110,6 +110,65 @@ async function chamar(corpo) {
   if (!json.ok) throw new Error(json.error || "Erro inesperado.");
   return json.data;
 }
+/* Cache local (stale-while-revalidate): desenha na hora com a última
+   resposta salva e busca dados novos em segundo plano. O cache do admin
+   NUNCA guarda o código/link dos clientes (só marca que ele existe, para
+   mostrar um botão de espera); o link de verdade só vem do servidor.
+   O cache do amigo não guarda o código dele: a chave é um hash do código. */
+const CHAVE_CACHE_ADMIN = "emprestimos_cache_admin_v1";
+function lerCache(chave) {
+  try {
+    const bruto = localStorage.getItem(chave);
+    if (!bruto) return null;
+    const cache = JSON.parse(bruto);
+    if (!cache || !cache.dados || !cache.salvoEm) return null;
+    return cache;
+  } catch (_) { return null; }
+}
+function guardarCache(chave, dados) {
+  try {
+    localStorage.setItem(chave, JSON.stringify({ salvoEm: Date.now(), dados }));
+  } catch (_) { /* sem espaço/sem permissão: segue sem cache */ }
+}
+function apagarCache(chave) {
+  try { localStorage.removeItem(chave); } catch (_) {}
+}
+function sanitizarCacheAdmin(data) {
+  const copia = JSON.parse(JSON.stringify(data));
+  for (const pessoa of copia.pessoas || []) {
+    pessoa.codigoPendente = !!pessoa.codigo;
+    pessoa.codigo = null;
+  }
+  return copia;
+}
+async function chaveCacheAmigo() {
+  // Hash do código só para separar caches no mesmo aparelho, sem guardar
+  // o código em claro. Se crypto.subtle não existir, um hash simples basta
+  // para esse fim (não é usado para segurança, quem valida é o servidor).
+  try {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(codigoAmigo));
+    const hex = [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+    return "emprestimos_cache_amigo_v1_" + hex.slice(0, 24);
+  } catch (_) {
+    let h = 5381;
+    for (let i = 0; i < codigoAmigo.length; i++) h = ((h << 5) + h + codigoAmigo.charCodeAt(i)) >>> 0;
+    return "emprestimos_cache_amigo_v1_" + h.toString(16);
+  }
+}
+function avisoAtualizacao(estado, cache) {
+  // estado: "atualizando" | "desatualizado" | null
+  if (!estado) return null;
+  if (estado === "atualizando") {
+    return el("div", "aviso-atualizacao", "Atualizando...");
+  }
+  const quando = cache ? new Date(cache.salvoEm) : null;
+  const hora = quando
+    ? quando.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+    : "";
+  return el("div", "aviso-atualizacao aviso-desatualizado",
+    "Sem conexão com o servidor agora. Mostrando os dados salvos" +
+    (hora ? " de " + hora : "") + ", que podem estar desatualizados.");
+}
 function timelineEl(timeline, abrirComprovante) {
   const ul = el("ul", "timeline");
   for (const ev of timeline) {
@@ -232,10 +291,27 @@ function abrirComprovante(arq, btn, corpo) {
 async function telaAmigo() {
   btnNovo.classList.add("oculto");
   document.getElementById("subtitulo").textContent = "Seu relatório, atualizado automaticamente";
+  const chave = await chaveCacheAmigo();
+  const cache = lerCache(chave);
+  if (cache) renderAmigo(cache.dados, "atualizando", cache);
   try {
     const data = await chamar({ action: "relatorio", codigo: codigoAmigo });
+    guardarCache(chave, data);
+    renderAmigo(data, null, null);
+  } catch (e) {
+    if (cache && !/inválido|revogado/i.test(e.message)) {
+      renderAmigo(cache.dados, "desatualizado", cache);
+    } else {
+      apagarCache(chave);
+      erro(e.message);
+    }
+  }
+}
+function renderAmigo(data, estado, cache) {
     document.getElementById("titulo").textContent = "Olá, " + data.pessoa;
     const frag = document.createDocumentFragment();
+    const aviso = avisoAtualizacao(estado, cache);
+    if (aviso) frag.append(aviso);
     const topo = el("section", "card");
     topo.append(el("div", "rotulo", "Débito atual"));
     topo.append(el("div", "total", money(data.totalAtual)));
@@ -261,7 +337,6 @@ async function telaAmigo() {
     }
     if (!data.emprestimos.length) frag.append(el("section", "card", "Nenhum empréstimo em aberto."));
     app.replaceChildren(frag);
-  } catch (e) { erro(e.message); }
 }
 
 /* ---------------- área do Jameson ---------------- */
@@ -280,7 +355,19 @@ function input(tipo, valor, attrs) {
   return i;
 }
 async function admin(action, extra) {
-  return chamar(Object.assign({ action, adminCode }, extra || {}));
+  const resultado = await chamar(Object.assign({ action, adminCode }, extra || {}));
+  if (action !== "listar") {
+    // A maioria das escritas devolve a lista nova: ela vira o cache, para
+    // a tela seguinte desenhar na hora já com o dado certo. As que não
+    // devolvem (gerar código, anexar/excluir comprovante) apagam o cache,
+    // para nunca mostrar estado anterior à escrita.
+    if (resultado && Array.isArray(resultado.pessoas)) {
+      guardarCache(CHAVE_CACHE_ADMIN, sanitizarCacheAdmin(resultado));
+    } else {
+      apagarCache(CHAVE_CACHE_ADMIN);
+    }
+  }
+  return resultado;
 }
 
 async function telaAdmin() {
@@ -290,17 +377,31 @@ async function telaAdmin() {
   btnNovo.classList.add("oculto");
   if (!apiUrl) return telaConfigurarApi();
   if (!adminCode) return telaLoginAdmin();
+  const cache = lerCache(CHAVE_CACHE_ADMIN);
+  if (cache) renderAdmin(cache.dados, "atualizando", cache);
   let data;
   try { data = await admin("listar"); }
   catch (e) {
-    if (/administrador/i.test(e.message)) { adminCode = ""; sessionStorage.removeItem("emprestimos_admin_code"); return telaLoginAdmin(e.message); }
+    if (/administrador/i.test(e.message)) {
+      adminCode = "";
+      sessionStorage.removeItem("emprestimos_admin_code");
+      apagarCache(CHAVE_CACHE_ADMIN);
+      return telaLoginAdmin(e.message);
+    }
+    if (cache) return renderAdmin(cache.dados, "desatualizado", cache);
     return erro(e.message);
   }
+  guardarCache(CHAVE_CACHE_ADMIN, sanitizarCacheAdmin(data));
+  renderAdmin(data, null, null);
+}
+function renderAdmin(data, estado, cache) {
   pessoasConhecidas = data.pessoas.map(p => p.pessoa);
   btnNovo.classList.remove("oculto");
   btnNovo.onclick = () => abrirModalNovoEmprestimo();
 
   const frag = document.createDocumentFragment();
+  const aviso = avisoAtualizacao(estado, cache);
+  if (aviso) frag.append(aviso);
   const topo = el("div", "resumo-discreto");
   topo.append(el("span", null, "Total a receber"));
   topo.append(el("strong", null, money(data.totalGeral)));
@@ -388,6 +489,11 @@ function clienteEl(pessoa, indice) {
       } catch (e) { alert(e.message); }
     }));
     conteudo.append(linhaLink);
+  } else if (pessoa.codigoPendente) {
+    const btnEspera = el("button", "secundario", "🔗 Link do cliente · atualizando...");
+    btnEspera.type = "button";
+    btnEspera.disabled = true;
+    conteudo.append(btnEspera);
   } else {
     const btnCodigo = el("button", "secundario", pessoa.linkExpirado ? "Link expirado · Gerar novo link" : "Gerar link");
     btnCodigo.onclick = async () => {
@@ -636,6 +742,7 @@ function abrirModalNovoEmprestimo() {
     fechar();
     adminCode = "";
     sessionStorage.removeItem("emprestimos_admin_code");
+    apagarCache(CHAVE_CACHE_ADMIN);
     clientesExpandidos.clear();
     telaLoginAdmin();
   };

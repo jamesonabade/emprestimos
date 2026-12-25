@@ -56,6 +56,10 @@ function doPost(e) {
     requireAdmin_(String(body.adminCode || ''));
     var lock = LockService.getScriptLock();
     lock.waitLock(20000);
+    var escrita = ['criarEmprestimo', 'registrarPagamento', 'anexarComprovante',
+      'gerarCodigo', 'revogarCodigo', 'congelar', 'descongelar',
+      'editarEmprestimo', 'excluirEmprestimo', 'excluirPagamento',
+      'excluirComprovante'].indexOf(action) !== -1;
     try {
       if (action === 'listar') return json_({ ok: true, data: adminData_() });
       if (action === 'criarEmprestimo') return json_({ ok: true, data: createLoan_(body) });
@@ -73,6 +77,9 @@ function doPost(e) {
       if (action === 'excluirComprovante') return json_({ ok: true, data: deleteReceipt_(body) });
       return json_({ ok: false, error: 'Ação inválida.' });
     } finally {
+      // Qualquer escrita invalida o cache computado (mesmo se falhar no
+      // meio): a próxima leitura recalcula e volta a cachear.
+      if (escrita) invalidarCache_();
       lock.releaseLock();
     }
   } catch (err) {
@@ -186,11 +193,61 @@ function trocarCodigoAdmin() {
 
 /* ============================ dados ============================ */
 
+/* Cache curto (120s) da computação comum: empréstimos calculados e
+   metadados de comprovantes. Nunca guarda código/link de cliente nem o
+   relatório pronto de ninguém: a autenticação (admin e amigo, com
+   revogação/expiração do link) é conferida fresca a cada chamada, e os
+   códigos só entram na resposta do admin depois, fora do cache.
+   A chave leva a data do dia (juros proporcionais mudam por dia) e uma
+   "geração" que muda a cada escrita, invalidando tudo de uma vez.
+   Se o CacheService falhar, o sistema segue sem cache. */
+var CACHE_TTL_SEGUNDOS = 120;
+var cacheGenMemo_ = null;
+function cacheGen_() {
+  if (cacheGenMemo_) return cacheGenMemo_;
+  try {
+    var cache = CacheService.getScriptCache();
+    var gen = cache.get('emprestimos_cache_gen');
+    if (!gen) {
+      gen = Utilities.getUuid();
+      cache.put('emprestimos_cache_gen', gen, 21600);
+    }
+    cacheGenMemo_ = gen;
+    return gen;
+  } catch (e) {
+    return null;
+  }
+}
+function invalidarCache_() {
+  cacheGenMemo_ = Utilities.getUuid();
+  try {
+    CacheService.getScriptCache().put('emprestimos_cache_gen', cacheGenMemo_, 21600);
+  } catch (e) { /* sem cache: a próxima leitura recalcula de qualquer forma */ }
+}
+function cacheLer_(chave) {
+  try {
+    var bruto = CacheService.getScriptCache().get(chave);
+    return bruto ? JSON.parse(bruto) : null;
+  } catch (e) {
+    return null;
+  }
+}
+function cacheGuardar_(chave, valor) {
+  try {
+    var bruto = JSON.stringify(valor);
+    // Limite do CacheService é 100 KB por chave; acima disso, sem cache.
+    if (bruto.length > 95000) return;
+    CacheService.getScriptCache().put(chave, bruto, CACHE_TTL_SEGUNDOS);
+  } catch (e) { /* segue sem cache */ }
+}
+var spreadsheetMemo_ = null;
 function spreadsheet_() {
+  if (spreadsheetMemo_) return spreadsheetMemo_;
   if (CONFIG.SPREADSHEET_ID.indexOf('COLE_AQUI') === 0) {
     throw new Error('Configure SPREADSHEET_ID no Code.gs.');
   }
-  return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  spreadsheetMemo_ = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  return spreadsheetMemo_;
 }
 function ensureSheet_(ss, name, headers) {
   var sh = ss.getSheetByName(name) || ss.insertSheet(name);
@@ -428,6 +485,17 @@ function pct_(rate) {
 }
 
 function allLoansComputed_() {
+  var gen = cacheGen_();
+  var chaveCache = gen ? 'emprestimos_loans_' + gen + '_' + fmtDate_(new Date()) : null;
+  if (chaveCache) {
+    var emCache = cacheLer_(chaveCache);
+    if (emCache) return emCache;
+  }
+  var computed = allLoansComputedSemCache_();
+  if (chaveCache) cacheGuardar_(chaveCache, computed);
+  return computed;
+}
+function allLoansComputedSemCache_() {
   var asOf = parseDate_(fmtDate_(new Date()));
   var payments = readRows_(SHEETS.PAYMENTS);
   var freezes = readRows_(SHEETS.FREEZES);
@@ -532,6 +600,19 @@ function reportForCode_(code) {
   };
 }
 function receiptsMetadata_(pessoa) {
+  var gen = cacheGen_();
+  var chaveCache = gen
+    ? 'emprestimos_recibos_' + gen + '_' + sha256Hex_(String(pessoa).trim().toLowerCase()).slice(0, 24)
+    : null;
+  if (chaveCache) {
+    var emCache = cacheLer_(chaveCache);
+    if (emCache) return emCache;
+  }
+  var arquivos = receiptsMetadataSemCache_(pessoa);
+  if (chaveCache) cacheGuardar_(chaveCache, arquivos);
+  return arquivos;
+}
+function receiptsMetadataSemCache_(pessoa) {
   var folder = personFolder_(pessoa);
   var arquivos = [];
   if (!folder) return arquivos;
@@ -587,8 +668,13 @@ function viewReceiptForCode_(code, fileId) {
 
 function adminData_() {
   var people = groupByPerson_(allLoansComputed_());
+  // Uma leitura só de _sistema_pessoas (antes era uma por cliente).
+  var porNome = {};
+  readRows_(SHEETS.PEOPLE).forEach(function (row) {
+    porNome[String(row.pessoa).trim().toLowerCase()] = row;
+  });
   people.forEach(function (p) {
-    var person = findPerson_(p.pessoa);
+    var person = porNome[String(p.pessoa).trim().toLowerCase()] || null;
     var revogado = person && String(person.revogado).toLowerCase() === 'sim';
     var expirado = !!(person && person.codigo && linkExpirado_(person));
     p.codigo = (!revogado && !expirado && person && person.codigo) ? String(person.codigo) : null;
@@ -721,9 +807,16 @@ function createPayment_(body) {
   return resultado;
 }
 
-function ensurePersonFolder_(pessoa) {
+var pastaRaizMemo_ = null;
+function pastaRaiz_() {
+  if (pastaRaizMemo_) return pastaRaizMemo_;
   if (CONFIG.COMPROVANTES_FOLDER_ID.indexOf('COLE_AQUI') === 0) return null;
-  var root = DriveApp.getFolderById(CONFIG.COMPROVANTES_FOLDER_ID);
+  pastaRaizMemo_ = DriveApp.getFolderById(CONFIG.COMPROVANTES_FOLDER_ID);
+  return pastaRaizMemo_;
+}
+function ensurePersonFolder_(pessoa) {
+  var root = pastaRaiz_();
+  if (!root) return null;
   var it = root.getFoldersByName(pessoa);
   return it.hasNext() ? it.next() : root.createFolder(pessoa);
 }
@@ -807,8 +900,8 @@ function viewReceiptAdmin_(body) {
 }
 
 function personFolder_(pessoa) {
-  if (CONFIG.COMPROVANTES_FOLDER_ID.indexOf('COLE_AQUI') === 0) return null;
-  var root = DriveApp.getFolderById(CONFIG.COMPROVANTES_FOLDER_ID);
+  var root = pastaRaiz_();
+  if (!root) return null;
   var it = root.getFoldersByName(pessoa);
   return it.hasNext() ? it.next() : null;
 }
