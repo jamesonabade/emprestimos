@@ -4,5 +4,5 @@
 window.EMPRESTIMOS_CONFIG = {
   // Cole aqui a URL do aplicativo da web do Apps Script depois de implantar.
   // Ex.: "https://script.google.com/macros/s/AKfyc.../exec"
-  API_URL: ""
+  API_URL: "https://script.google.com/macros/s/AKfycby928ylmTwHC9CMXkM-n2251HqztRKz-wl0em4041I1c14GOJXxq9xGyDTqGSvCyhyOTA/exec"
 };
