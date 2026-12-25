@@ -290,7 +290,7 @@ function clienteEl(pessoa) {
 function emprestimoAdminEl(emp) {
   const det = el("section", "emprestimo-bloco");
   det.append(el("h4", null, "Detalhamento do empréstimo"));
-  det.append(emprestimoEl(emp, true));
+  det.append(emprestimoEl(emp, false));
   if (emp.pagamentos && emp.pagamentos.length) det.append(pagamentosEl(emp));
   if (emp.status !== "Quitado") { det.append(formPagamento(emp)); det.append(formCongelar(emp)); }
   det.append(formEditarEmprestimo(emp));
