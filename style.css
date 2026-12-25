@@ -154,3 +154,5 @@ main>*{animation:conteudoEntrando .3s ease both}
 input,select,textarea{transition:border-color .2s ease,box-shadow .2s ease}
 input:focus,select:focus,textarea:focus{outline:none;border-color:#16a34a;box-shadow:0 0 0 3px #bbf7d0}
 a{transition:color .2s ease,opacity .2s ease}
+
+.btn-pix-discreto{width:auto;margin:6px 0 0;padding:4px 0;background:none;color:#5b6b7a;font-size:.85rem;text-decoration:underline;text-underline-offset:3px}
