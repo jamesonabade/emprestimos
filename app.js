@@ -330,7 +330,7 @@ function renderAmigo(data, estado, cache) {
         localStorage.setItem(chaveCliente, det.open ? "aberto" : "fechado");
       });
       const sum = el("summary", "emprestimo-resumo");
-      sum.append(el("span", null, dataBR(emp.data) + " · emprestado " + money(emp.principalInicial)));
+      sum.append(el("span", null, dataBR(emp.data) + " · " + money(emp.principalInicial)));
       det.append(sum);
       det.append(emprestimoEl(emp, false,
         (ev, btn) => abrirComprovanteAmigo({ id: ev.comprovanteId }, btn), true));
@@ -568,7 +568,7 @@ function emprestimoAdminEl(emp) {
     salvarExpansoes();
   });
   const sum = el("summary", "emprestimo-resumo");
-  sum.append(el("span", null, dataBR(emp.data) + " · emprestado " + money(emp.principalInicial)));
+  sum.append(el("span", null, dataBR(emp.data) + " · " + money(emp.principalInicial)));
   det.append(sum);
   det.append(emprestimoEl(emp, false,
     (ev, btn) => abrirComprovanteAdmin(emp.pessoa, ev.comprovanteId, btn)));
