@@ -97,3 +97,7 @@ details.cliente-a{background:#dcfce7;border:2px solid #86efac}
 details.cliente-b{background:#ccfbf1;border:2px solid #2dd4bf}
 details.cliente-a .cliente-conteudo{border-top-color:#86efac}
 details.cliente-b .cliente-conteudo{border-top-color:#2dd4bf}
+details.cliente-a{background:#dcfce7;border:2px solid #22c55e}
+details.cliente-b{background:#dbeafe;border:2px solid #3b82f6}
+details.cliente-a .cliente-conteudo{border-top-color:#22c55e}
+details.cliente-b .cliente-conteudo{border-top-color:#3b82f6}
