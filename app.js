@@ -338,7 +338,9 @@ function renderAmigo(data, estado, cache) {
     topo.append(el("div", "total", money(data.totalAtual)));
     topo.append(el("p", "muted", "Atualizado em " + dataBR(data.atualizadoEm) +
       ". Guarde este link: ele sempre mostra os valores de hoje."));
-    const btnPix = el("button", "btn-pix-discreto", "PIX: jamesonabade@gmail.com · copiar");
+    const linhaPix = el("div", "linha-pix");
+    linhaPix.append(el("span", "chave-pix", "PIX: jamesonabade@gmail.com"));
+    const btnPix = el("button", "btn-copiar-pix", "Copiar");
     btnPix.type = "button";
     btnPix.title = "Copiar chave PIX";
     btnPix.onclick = async () => {
@@ -348,10 +350,11 @@ function renderAmigo(data, estado, cache) {
         document.body.append(campo); campo.select();
         document.execCommand("copy"); campo.remove();
       }
-      btnPix.textContent = "✓ Chave PIX copiada";
-      setTimeout(() => { btnPix.textContent = "PIX: jamesonabade@gmail.com · copiar"; }, 2500);
+      btnPix.textContent = "✓ Copiado";
+      setTimeout(() => { btnPix.textContent = "Copiar"; }, 2500);
     };
-    topo.append(btnPix);
+    linhaPix.append(btnPix);
+    topo.append(linhaPix);
     frag.append(topo);
     const emprestimosOrdenados = data.emprestimos.slice()
       .sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : 0);
