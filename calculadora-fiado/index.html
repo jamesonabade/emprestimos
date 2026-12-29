@@ -122,15 +122,67 @@
   .cta .btn{background:var(--green); color:#fff}
   .cta .btn:hover,.cta .btn:focus{background:var(--green-dark)}
   footer{color:var(--muted); font-size:14px; text-align:center; padding:8px 12px 0}
+
+  /* ===== Visual profissional VDC ===== */
+  :root{--blue:#0b5fa5;--blue-dark:#083f6e;--green:#0e9f4e;--green-dark:#0b7a3c;--ink:#10222e;--muted:#51626e;--border:#d7e3ea;--bg:#eef4f7}
+  body{background:linear-gradient(180deg,#e8f3f8 0,#eef4f7 320px,#f6f9f7 100%)}
+  .wrap{max-width:720px;padding:0 16px 56px}
+  .topbar{display:flex;align-items:center;gap:12px;padding:18px 2px 14px}
+  .logo{width:48px;height:48px;border-radius:14px;background:linear-gradient(135deg,var(--blue),var(--green));color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;letter-spacing:.02em;box-shadow:0 6px 16px rgba(11,95,165,.28);flex:0 0 auto}
+  .brand{line-height:1.15}
+  .brand strong{font-size:19px;display:block}
+  .brand span{font-size:13px;color:var(--muted)}
+  .hero{background:linear-gradient(135deg,var(--blue-dark),var(--blue) 55%,var(--green-dark));color:#fff;border-radius:24px;padding:28px 24px 24px;margin-bottom:18px;box-shadow:0 14px 34px rgba(8,63,110,.25)}
+  .hero .badge{background:rgba(255,255,255,.18);color:#fff}
+  .hero h1{color:#fff;font-size:34px;margin:14px 0 10px}
+  .hero .sub{color:#dceefb;margin:0;font-size:17px}
+  .trust{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+  .trust span{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);padding:6px 12px;border-radius:999px;font-size:13.5px;font-weight:650}
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:18px}
+  .step{background:#fff;border:1px solid var(--border);border-radius:16px;padding:14px 12px;text-align:center;box-shadow:0 2px 10px rgba(16,34,46,.05)}
+  .step b{display:flex;align-items:center;justify-content:center;width:30px;height:30px;margin:0 auto 8px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--green));color:#fff;font-size:15px}
+  .step span{font-size:13.5px;color:var(--muted);font-weight:600;line-height:1.35;display:block}
+  @media (max-width:480px){.hero h1{font-size:28px}.steps{gap:8px}.step{padding:12px 8px}}
+  .card{border-radius:20px;padding:24px 22px;box-shadow:0 8px 24px rgba(16,34,46,.07)}
+  .card h2{font-size:23px}
+  input,textarea{background:#f7fbfd;border-color:#c9dbe6}
+  input:focus,textarea:focus{outline:2px solid var(--blue);border-color:var(--blue)}
+  .resultado{background:linear-gradient(135deg,#e7f7ee,#e6f2fb);border:1.5px solid #bfe3cf;border-radius:16px;padding:18px}
+  .resultado .total{font-size:24px;border-top-color:#a9d8bc}
+  .resultado .total span:last-child{color:var(--green-dark)}
+  button,.btn{padding:17px 16px;border-radius:14px;font-size:17px;box-shadow:0 6px 16px rgba(16,34,46,.14)}
+  .btn-copiar{background:var(--blue)}
+  .btn-copiar:hover{background:var(--blue-dark)}
+  .btn-whats{background:linear-gradient(135deg,#12b357,#0b7a3c)}
+  .bubble{background:#dcf8c6;border-radius:4px 16px 16px 16px;padding:14px 16px;margin:14px 0 4px;font-size:15.5px;box-shadow:0 2px 8px rgba(16,34,46,.08);max-width:92%}
+  .bubble small{display:block;text-align:right;color:#5b7a63;margin-top:6px;font-size:12px}
+  .cta{background:linear-gradient(135deg,var(--blue-dark),#0a5c46);border:0;box-shadow:0 14px 34px rgba(8,63,110,.28)}
+  .cta p{color:#d9ecf7}
+  .cta ul{margin:0 0 16px;padding-left:20px;color:#eaf6ff}
+  .cta li{margin:5px 0}
+  .cta .preco{font-size:32px}
+  .cta .btn{background:linear-gradient(135deg,#ffb020,#f59e0b);color:#231a00}
+  .cta .btn:hover{background:#f59e0b}
+  .garantia{font-size:13.5px;color:#bfe0f2;margin-top:12px;text-align:center}
 </style>
 </head>
 <body>
 <main class="wrap">
-  <header>
+  <div class="topbar">
+    <div class="logo" aria-hidden="true">VDC</div>
+    <div class="brand"><strong>VDC Informática</strong><span>Ferramentas gratuitas para o seu negócio</span></div>
+  </div>
+  <header class="hero">
     <span class="badge">Ferramenta gratuita</span>
     <h1>Calculadora de fiado atrasado</h1>
     <p class="sub">Descubra quantos dias o fiado está vencido, o total atualizado com multa e juros combinados e gere uma mensagem de cobrança educada, pronta para copiar e enviar no WhatsApp.</p>
+    <div class="trust"><span>✓ Grátis, sem cadastro</span><span>✓ Funciona no celular</span><span>✓ Mensagem pronta</span></div>
   </header>
+  <div class="steps" aria-label="Como usar">
+    <div class="step"><b>1</b><span>Informe valor e vencimento</span></div>
+    <div class="step"><b>2</b><span>Veja o total atualizado</span></div>
+    <div class="step"><b>3</b><span>Envie a cobrança no WhatsApp</span></div>
+  </div>
 
   <section class="card" aria-label="Calculadora">
     <form id="form" novalidate>
@@ -184,6 +236,7 @@
     <div class="exemplo">
       <p><strong>Exemplo:</strong> fiado de R$ 200,00 vencido há 30 dias, com multa de 2% e juros de 1% ao mês.</p>
       <p>Multa: R$ 4,00 · Juros: R$ 2,00 · <strong>Total atualizado: R$ 206,00</strong></p>
+      <div class="bubble">Olá, Maria! Tudo bem?<br><br>Passando para lembrar do fiado de R$ 200,00, que venceu há 30 dias. Com a multa e os juros combinados, o total atualizado ficou em <strong>R$ 206,00</strong>.<br><br>Consegue acertar hoje? Posso te passar a chave Pix para facilitar. Obrigado!<small>✓✓</small></div>
     </div>
   </section>
 
@@ -210,11 +263,18 @@
   <section class="card cta" aria-label="Fiado sob controle">
     <h2>Cansou de controlar o fiado no caderno?</h2>
     <p>O <strong>Fiado sob controle</strong> organiza clientes, lançamentos, pagamentos e vencidos numa planilha simples, com extrato pronto para enviar no WhatsApp e guia com mensagens de cobrança que não constrangem.</p>
+    <ul>
+      <li>Clientes, lançamentos e pagamentos organizados</li>
+      <li>Lista de vencidos sempre atualizada</li>
+      <li>Extrato pronto para enviar no WhatsApp</li>
+      <li>Guia com mensagens de cobrança sem constranger</li>
+    </ul>
     <p class="preco">R$ 67 <span class="hint" style="color:#cfe0d4">· pagamento único</span></p>
     <a class="btn" href="https://pay.kiwify.com.br/SnuqViV" target="_blank" rel="noopener">Quero o Fiado sob controle</a>
+    <p class="garantia">Acesso imediato após a compra · 7 dias de garantia</p>
   </section>
 
-  <footer>Calculadora gratuita para pequenos negócios. Confira os valores combinados com o cliente antes de cobrar.</footer>
+  <footer>VDC Informática · Calculadora gratuita para pequenos negócios. Confira os valores combinados com o cliente antes de cobrar.</footer>
 </main>
 
 <script>
